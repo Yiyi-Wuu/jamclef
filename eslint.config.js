@@ -1,0 +1,26 @@
+// ESLint config: finds likely bugs. Prettier handles formatting, so the
+// formatting rules are switched off at the end to avoid conflicts.
+import js from "@eslint/js";
+import prettier from "eslint-config-prettier";
+import reactHooks from "eslint-plugin-react-hooks";
+import globals from "globals";
+import tseslint from "typescript-eslint";
+
+export default tseslint.config(
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**"] },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    // Server code runs in Node.
+    files: ["apps/api/**", "apps/worker/**", "packages/**", "*.{js,ts}"],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    // Website code runs in the browser and uses React.
+    files: ["apps/web/**"],
+    languageOptions: { globals: globals.browser },
+    plugins: { "react-hooks": reactHooks },
+    rules: reactHooks.configs.recommended.rules,
+  },
+  prettier,
+);
