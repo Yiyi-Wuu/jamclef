@@ -21,3 +21,5 @@ A web app where musicians post a short loop (a "jam") and others record layers o
 - `npm install`: install everything
 - `npm run check`: format check, lint, typecheck and tests (the same as CI)
 - `npm run dev:web` / `dev:api` / `dev:worker`: run one app
+- `npm run services:up` / `services:down`: start or stop Postgres, Redis and SeaweedFS (needs Docker running; settings in `.env`, copied from `.env.example`)
+- `npm run services:reset`: stop the services and delete their local data

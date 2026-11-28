@@ -1,0 +1,78 @@
+# Local development services. Production uses hosted versions instead
+# (Neon for Postgres, Upstash for Redis, Cloudflare R2 for files).
+#
+# Start:  npm run services:up
+# Stop:   npm run services:down
+#
+# Every port is bound to 127.0.0.1, so only this laptop can connect,
+# not other devices on the same Wi-Fi.
+# Settings come from .env (copy .env.example). The values after ":-" are
+# the defaults used when .env is missing.
+
+name: jamclef
+
+services:
+  # Database: users, jams, layers.
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jamclef}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jamclef_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-jamclef}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18+ keeps its data under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Job queue storage for the worker (used from Milestone 5).
+  redis:
+    image: redis:8.8-alpine
+    # --appendonly yes saves queued jobs to disk, so a restart doesn't lose them.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible file storage for audio files.
+  # The image runs "weed mini", which creates the login and bucket on first start.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.55
+    # The admin page needs a password before it can be reached from outside
+    # the container. (The port below is still limited to this laptop.)
+    command:
+      - mini
+      - -dir=/data
+      - -admin.user=${SEAWEEDFS_ADMIN_USER:-admin}
+      - -admin.password=${SEAWEEDFS_ADMIN_PASSWORD:-jamclef_dev_admin}
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-jamclef}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-jamclef_dev_secret}
+      S3_BUCKET: ${S3_BUCKET:-jamclef-audio}
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333" # S3 API (what the app talks to)
+      - "127.0.0.1:${SEAWEEDFS_ADMIN_PORT:-12535}:12535" # Admin web page
+    volumes:
+      - seaweedfs-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+# Named volumes keep data when containers stop. "services:reset" wipes them.
+volumes:
+  postgres-data:
+  redis-data:
+  seaweedfs-data:
