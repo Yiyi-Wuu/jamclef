@@ -1,0 +1,129 @@
+/* Colors are defined once here, with a dark version below. */
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --border: #e2e0da;
+  --text: #1c1b19;
+  --text-muted: #6b6862;
+  --light-off: #dcd9d2;
+  --accent: #d2581f;
+  --accent-text: #ffffff;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514;
+    --surface: #1f1e1c;
+    --border: #2f2d2a;
+    --text: #ecebe8;
+    --text-muted: #9c9891;
+    --light-off: #3a3834;
+    --accent: #f07a3d;
+    --accent-text: #161514;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  line-height: 1.5;
+}
+
+.page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 40px 16px;
+}
+
+.page-header h1 {
+  margin: 0 0 24px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.player {
+  display: grid;
+  gap: 24px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.loop-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.loop-meta,
+.loop-position,
+.player-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metronome {
+  display: flex;
+  gap: 12px;
+}
+
+.metronome-light {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--light-off);
+  transition: background-color 60ms linear;
+}
+
+.metronome-light.is-downbeat {
+  width: 28px;
+  height: 28px;
+  margin-top: -4px;
+}
+
+.metronome-light.is-active {
+  background: var(--accent);
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.play-button {
+  min-width: 96px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.play-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.play-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

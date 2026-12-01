@@ -11,6 +11,20 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Names starting with "_" are allowed to be unused (a common convention).
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    // Scripts in the scripts/ folder run in Node.
+    files: ["scripts/**"],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // Server code runs in Node.
     files: ["apps/api/**", "apps/worker/**", "packages/**", "*.{js,ts}"],
     languageOptions: { globals: globals.node },
