@@ -1,7 +1,3 @@
-// Tests for YOUR timing code in timing.ts.
-// They describe the expected behavior. They are skipped until you write the
-// logic: change "describe.skip" to "describe", then run `npm test`.
-// Add your own cases too, especially for the questions marked "todo".
 import { describe, expect, it } from "vitest";
 import { chooseStartTime, getLoopPosition, type LoopTiming } from "./timing";
 
@@ -50,10 +46,8 @@ describe("getLoopPosition", () => {
   });
 });
 
-describe.skip("chooseStartTime", () => {
+describe("chooseStartTime", () => {
   it("never picks a time in the past", () => {
     expect(chooseStartTime(5)).toBeGreaterThanOrEqual(5);
   });
-
-  it.todo("decide: should playback start slightly in the future, and by how much? Why?");
 });

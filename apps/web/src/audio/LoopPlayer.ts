@@ -4,7 +4,7 @@
 // - An AudioBufferSourceNode with `loop = true` repeats the sound sample-exactly,
 //   with no gap, because the audio hardware does the repeating, not JavaScript.
 // - A source node can only be started once, so every Play creates a new one.
-// - WHEN it starts is decided by your chooseStartTime() in timing.ts.
+// - When it starts is decided by chooseStartTime() in timing.ts.
 import { chooseStartTime } from "./timing";
 
 export class LoopPlayer {

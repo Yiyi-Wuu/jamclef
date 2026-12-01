@@ -1,16 +1,8 @@
-// ─────────────────────────────────────────────────────────────────────────
-// YOUR CODE: the timing core of the loop player.
+// Timing core of the loop player: when playback starts, and where the loop is.
 //
-// The two functions below are placeholders so the page runs. Replace their
-// bodies with your own logic. You can change the signatures too; if you do,
-// update LoopPlayer.ts and useLoopPosition.ts to match.
-//
-// All times are in SECONDS on the AudioContext clock (audioContext.currentTime),
-// not Date.now() or performance.now().
-//
-// Tests for these are in timing.test.ts. They are skipped for now; remove
-// ".skip" there when you start.
-// ─────────────────────────────────────────────────────────────────────────
+// All times are in seconds on the AudioContext clock (audioContext.currentTime),
+// not Date.now() or performance.now(), because the audio clock is what the
+// sound hardware actually follows.
 
 /** Musical facts about a loop. */
 export interface LoopTiming {
@@ -28,11 +20,10 @@ export interface LoopPosition {
 /**
  * Picks the AudioContext time at which the loop should start playing.
  * Called when the user presses Play.
- *
- * Placeholder: starts right now.
  */
+const START_DELAY_SECONDS = 0.08;
 export function chooseStartTime(currentTime: number): number {
-  return currentTime;
+  return currentTime + START_DELAY_SECONDS;
 }
 
 /**

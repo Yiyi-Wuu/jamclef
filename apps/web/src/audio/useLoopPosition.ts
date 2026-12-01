@@ -1,4 +1,4 @@
-// React hook: while the loop plays, asks your getLoopPosition() where the loop
+// React hook: while the loop plays, asks getLoopPosition() where the loop
 // is on every screen refresh (about 60 times a second) and returns the answer.
 // The page only re-renders when the bar, beat or whole second changes.
 import { useEffect, useState } from "react";
