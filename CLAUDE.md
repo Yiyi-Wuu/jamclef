@@ -4,7 +4,6 @@ A web app where musicians post a short loop (a "jam") and others record layers o
 
 ## Rules for Claude
 
-- I write the core timing and latency logic (take alignment, latency calibration). For those, Claude explains approaches and reviews my code.
 - Claude never pushes or merges. I review and push everything.
 - Explain trade-offs behind each decision.
 - Stay on free tiers.
