@@ -27,6 +27,20 @@ export function chooseStartTime(currentTime: number): number {
 }
 
 /**
+ * Returns the AudioContext time of the next bar 1 at least one beat after
+ * `time`, for a loop that started at `startTime`. Recording starts there.
+ * The one-beat gap guarantees a count-in, even when Record is pressed just
+ * before a bar 1.
+ */
+export function nextLoopStart(time: number, startTime: number, timing: LoopTiming): number {
+  const beatLength = 60 / timing.bpm;
+  const loopLength = timing.beatsPerBar * timing.bars * beatLength;
+  const earliest = time + beatLength;
+  const loopsAhead = Math.max(0, Math.ceil((earliest - startTime) / loopLength));
+  return startTime + loopsAhead * loopLength;
+}
+
+/**
  * Works out which bar and beat the loop is on at `time`,
  * given that playback started at `startTime`.
  * The page calls this about 60 times a second to drive the metronome.
