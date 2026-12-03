@@ -1,20 +1,13 @@
 // Math for moving a layer earlier or later on the timeline.
 //
-// A layer's offset is how far it has been moved, in seconds. Because the mix
-// loops, moving a layer past the end wraps it around to the start, so offsets
-// are kept between 0 and the loop length.
+// A layer's offset is how far its audio has been moved later, in seconds.
+// Because the layer loops, moving it rotates the audio: what goes past the
+// loop's end comes round to the start. Offsets are kept between 0 and the loop
+// length. The trim window stays put on the timeline while the audio moves.
 
 /** Wraps any time into [0, loopLength). Works for negative times too. */
 export function wrapTime(time: number, loopLength: number): number {
   return ((time % loopLength) + loopLength) % loopLength;
-}
-
-/**
- * Which point in a layer's audio should play `elapsed` seconds after the mix
- * started, when the layer has been moved by `offset` seconds.
- */
-export function layerPosition(elapsed: number, offset: number, loopLength: number): number {
-  return wrapTime(elapsed - offset, loopLength);
 }
 
 /**

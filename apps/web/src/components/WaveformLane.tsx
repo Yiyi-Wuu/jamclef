@@ -1,26 +1,47 @@
 // One track's waveform across one loop, with bar and beat lines.
 //
-// For a movable layer:
-// - Drag the middle left or right to move it earlier or later.
-// - Drag either trim edge (the bright lines) to cut the layer shorter. The cut
-//   part is drawn faded and plays as silence.
+// A movable layer has two handles that mark the part of the loop where it
+// plays (the trim window), with the kept part shaded.
+// - Drag anywhere else to move the layer's audio earlier or later. The handles
+//   stay where they are.
+//   - A recorded take loops, so its audio rotates: what goes past the end
+//     comes round to the start.
+//   - An upload slides along its file instead, with no wrapping: dragging
+//     left brings in later parts of the song, dragging right starts the song
+//     later with silence before it.
+// - Drag a handle to trim. The handles start at the very ends of the lane, so
+//   the whole loop plays until they're moved in. Outside them, the audio is
+//   drawn faded and plays as silence.
 // - Hold Shift while dragging to snap to beats.
 // - Arrow keys nudge the position by 5 ms; Shift + arrow moves by one beat.
-// - Double-click a trim edge to undo that trim, or the middle (or press Home)
-//   to put the layer back where it was recorded.
+// - Double-click a handle to undo that trim, or anywhere else (or press Home)
+//   to put the audio back where it was recorded (for an upload: the song's
+//   start at bar 1).
+// - For an upload, the part of the file that plays can also be chosen in
+//   FileStrip; while that's dragged, this lane previews it.
 // While dragging only the drawing changes. The sound changes when the drag
 // ends, so the audio doesn't restart on every mouse movement.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
+import { cutLoop } from "../audio/layerBuffer";
 import { formatOffset, signedOffset, snapToBeat, wrapTime } from "../audio/layerOffset";
 import type { LoopTiming } from "../audio/timing";
 import { clampTrim, type Trim } from "../audio/trim";
+import {
+  audioStartAfterDrag,
+  audioStartRange,
+  clampAudioStart,
+  formatAudioStart,
+} from "../audio/uploadLayer";
+import { prepareCanvas, useElementSize } from "./useElementSize";
 import { computePeaks } from "./waveform";
 
 const PEAK_COLUMNS = 1024;
 const NUDGE_SECONDS = 0.005;
-/** How close to a trim edge, in pixels, counts as grabbing it. */
-const EDGE_GRAB_PX = 6;
+/** Handle width in pixels. Each handle sits just inside the kept part. */
+const HANDLE_PX = 6;
+/** How far either side of a handle, in pixels, still grabs it. */
+const HANDLE_GRAB_PX = 8;
 const CUT_ALPHA = 0.25;
 
 type DragKind = "move" | "trim-start" | "trim-end";
@@ -28,7 +49,7 @@ type DragKind = "move" | "trim-start" | "trim-end";
 interface WaveformLaneProps {
   name: string;
   buffer: AudioBuffer;
-  /** Current offset in seconds, from 0 up to the loop length. */
+  /** How far the layer's audio has been moved later, in seconds, from 0 up to the loop length. */
   offset: number;
   trimStart: number;
   trimEnd: number;
@@ -38,6 +59,16 @@ interface WaveformLaneProps {
   onOffsetChange?: (offset: number) => void;
   /** Called with the new trim when a trim drag finishes. */
   onTrimChange?: (start: number, end: number) => void;
+  /** For uploads: the whole file, and a start in it (seconds) to preview. */
+  fullAudio?: Float32Array | null;
+  previewAudioStart?: number | null;
+  /** For uploads: where bar 1 is in the file, in seconds (negative: before the song). */
+  audioStart?: number;
+  /**
+   * For uploads: called with the new start when a move finishes. When given
+   * (with `fullAudio`), moving slides the song instead of rotating it.
+   */
+  onAudioStartChange?: (seconds: number) => void;
 }
 
 function readChannels(buffer: AudioBuffer): Float32Array[] {
@@ -54,47 +85,55 @@ export function WaveformLane({
   timing,
   onOffsetChange,
   onTrimChange,
+  fullAudio = null,
+  previewAudioStart = null,
+  audioStart = 0,
+  onAudioStartChange,
 }: WaveformLaneProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const size = useElementSize(canvasRef);
   const dragRef = useRef<{ kind: DragKind; startX: number; width: number } | null>(null);
   const [draftOffset, setDraftOffset] = useState<number | null>(null);
   const [draftTrim, setDraftTrim] = useState<Trim | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [draftAudioStart, setDraftAudioStart] = useState<number | null>(null);
 
-  const peaks = useMemo(() => computePeaks(readChannels(buffer), PEAK_COLUMNS), [buffer]);
+  const slides = fullAudio !== null && onAudioStartChange !== undefined;
+  const range = useMemo(
+    () => audioStartRange((fullAudio?.length ?? 0) / buffer.sampleRate, loopDuration),
+    [fullAudio, buffer.sampleRate, loopDuration],
+  );
+
+  const bufferPeaks = useMemo(() => computePeaks(readChannels(buffer), PEAK_COLUMNS), [buffer]);
+  // While an upload is dragged (here or in the file strip), draw the part of
+  // the file that will play. Loop position p shows the file at p + start,
+  // silent where that's outside the file.
+  const previewStart = draftAudioStart ?? previewAudioStart;
+  const previewPeaks = useMemo(() => {
+    if (previewStart === null || !fullAudio) return null;
+    const from = Math.round(previewStart * buffer.sampleRate);
+    return computePeaks([cutLoop(fullAudio, from, buffer.length)], PEAK_COLUMNS);
+  }, [previewStart, fullAudio, buffer]);
+  const peaks = previewPeaks ?? bufferPeaks;
   const beatLength = 60 / timing.bpm;
   const beatsPerLoop = timing.beatsPerBar * timing.bars;
-  const shownOffset = draftOffset ?? offset;
+  // Uploads never rotate: their offset stays 0 and they slide instead.
+  const shownOffset = slides ? 0 : (draftOffset ?? offset);
   const shownTrim = draftTrim ?? { start: trimStart, end: trimEnd };
-  const movable = onOffsetChange !== undefined;
+  const shownAudioStart = previewStart ?? audioStart;
+  const movable = onOffsetChange !== undefined || slides;
   const trimmable = onTrimChange !== undefined;
 
-  // Track the canvas size so the drawing stays sharp when the page resizes.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || size.width === 0) return;
-
-    const scale = window.devicePixelRatio || 1;
-    canvas.width = Math.round(size.width * scale);
-    canvas.height = Math.round(size.height * scale);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, size.width, size.height);
+    if (!canvas || size.width === 0) return;
+    const ctx = prepareCanvas(canvas, size.width, size.height);
+    if (!ctx) return;
 
     const styles = getComputedStyle(canvas);
     const gridColor = styles.getPropertyValue("--border");
     const barColor = styles.getPropertyValue("--text-muted");
     const waveColor = styles.getPropertyValue(movable ? "--accent" : "--text-muted");
+    const toX = (time: number) => (time / loopDuration) * size.width;
 
     // Beat lines, with a stronger line at the start of each bar.
     for (let beat = 1; beat < beatsPerLoop; beat++) {
@@ -108,33 +147,35 @@ export function WaveformLane({
       ctx.stroke();
     }
 
-    // The waveform, shifted by the offset and wrapped around the loop.
-    // Parts outside the trim are drawn faded.
-    const shiftFraction = shownOffset / loopDuration;
+    // The trim window, as a shaded block behind the waveform. It stays put on
+    // the timeline while the audio moves.
+    const keptLeft = toX(shownTrim.start);
+    const keptRight = toX(shownTrim.end);
+    if (movable) {
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = waveColor;
+      ctx.fillRect(keptLeft, 0, keptRight - keptLeft, size.height);
+    }
+
+    // The waveform, rotated by the offset. Outside the trim window it's faded.
     const middle = size.height / 2;
     ctx.fillStyle = waveColor;
     for (let x = 0; x < size.width; x++) {
-      const fraction = wrapTime(x / size.width - shiftFraction, 1);
-      const time = fraction * loopDuration;
-      const peak = peaks[Math.floor(fraction * peaks.length)] ?? 0;
+      const position = (x / size.width) * loopDuration;
+      const audioTime = wrapTime(position - shownOffset, loopDuration);
+      const peak = peaks[Math.floor((audioTime / loopDuration) * peaks.length)] ?? 0;
       const half = Math.max(0.5, peak * middle * 0.9);
-      ctx.globalAlpha = time >= shownTrim.start && time < shownTrim.end ? 1 : CUT_ALPHA;
+      const kept = position >= shownTrim.start && position < shownTrim.end;
+      ctx.globalAlpha = kept ? 1 : CUT_ALPHA;
       ctx.fillRect(x, middle - half, 1, half * 2);
     }
 
-    // Trim edges: a line with a small tab at the top, pointing into the kept part.
+    // A handle at each end of the trim window, just inside it.
     if (trimmable) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = waveColor;
-      for (const [time, direction] of [
-        [shownTrim.start, 1],
-        [shownTrim.end, -1],
-      ] as const) {
-        const x = Math.round(wrapTime((time + shownOffset) / loopDuration, 1) * size.width);
-        const lineX = direction === 1 ? x : x - 2;
-        ctx.fillRect(lineX, 0, 2, size.height);
-        ctx.fillRect(direction === 1 ? x : x - 8, 0, 8, 6);
-      }
+      ctx.fillRect(keptLeft, 0, HANDLE_PX, size.height);
+      ctx.fillRect(keptRight - HANDLE_PX, 0, HANDLE_PX, size.height);
     }
     ctx.globalAlpha = 1;
   }, [
@@ -150,21 +191,17 @@ export function WaveformLane({
     trimmable,
   ]);
 
-  /**
-   * What a press at `x` pixels would grab. Each trim edge can be grabbed from
-   * its kept side, so when both edges sit at the same spot (an untrimmed
-   * layer), the left side grabs the end and the right side grabs the start.
-   */
+  /** What a press at `x` pixels would grab: a handle if one is close, otherwise the clip. */
   function hitTest(x: number, width: number): DragKind {
     if (!trimmable || width === 0) return "move";
-    const edgeX = (time: number) => wrapTime((time + offset) / loopDuration, 1) * width;
-    // Distance from the edge, measured into the kept part, wrapping round the lane.
-    const into = (from: number, to: number) => wrapTime(to - from + 2, width) - 2;
-    const fromStart = into(edgeX(trimStart), x);
-    const fromEnd = into(x, edgeX(trimEnd));
-    if (fromEnd <= EDGE_GRAB_PX && fromEnd <= fromStart) return "trim-end";
-    if (fromStart <= EDGE_GRAB_PX) return "trim-start";
-    return "move";
+    const toX = (time: number) => (time / loopDuration) * width;
+    // The middle of each handle, which sits just inside the kept part.
+    const startHandle = toX(trimStart) + HANDLE_PX / 2;
+    const endHandle = toX(trimEnd) - HANDLE_PX / 2;
+    const toStart = Math.abs(x - startHandle);
+    const toEnd = Math.abs(x - endHandle);
+    if (Math.min(toStart, toEnd) > HANDLE_GRAB_PX) return "move";
+    return toStart <= toEnd ? "trim-start" : "trim-end";
   }
 
   function localX(event: PointerEvent<HTMLCanvasElement> | MouseEvent<HTMLCanvasElement>) {
@@ -173,6 +210,26 @@ export function WaveformLane({
 
   function commitOffset(next: number) {
     onOffsetChange?.(wrapTime(next, loopDuration));
+  }
+
+  /** Sends a new upload start, unless it's where the upload already is. */
+  function commitAudioStart(next: number) {
+    const start = clampAudioStart(next, range);
+    if (start !== audioStart) onAudioStartChange?.(start);
+  }
+
+  /**
+   * Moves the audio later by `delta` seconds (earlier if negative): an
+   * upload slides along its file, a take rotates.
+   */
+  function nudge(delta: number) {
+    if (slides) commitAudioStart(audioStart - delta);
+    else commitOffset(offset + delta);
+  }
+
+  function resetPosition() {
+    if (slides) commitAudioStart(0);
+    else resetPosition();
   }
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
@@ -185,7 +242,7 @@ export function WaveformLane({
   function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const drag = dragRef.current;
     if (!drag) {
-      // Not dragging: show a resize cursor over trim edges.
+      // Not dragging: show a resize cursor over handles.
       const kind = hitTest(localX(event), event.currentTarget.clientWidth);
       event.currentTarget.style.cursor = kind === "move" ? "" : "ew-resize";
       return;
@@ -193,6 +250,10 @@ export function WaveformLane({
     if (drag.width === 0) return;
 
     const delta = ((event.clientX - drag.startX) / drag.width) * loopDuration;
+    if (drag.kind === "move" && slides) {
+      setDraftAudioStart(audioStartAfterDrag(audioStart, delta, beatLength, event.shiftKey, range));
+      return;
+    }
     if (drag.kind === "move") {
       let next = offset + delta;
       if (event.shiftKey) next = snapToBeat(next, beatLength);
@@ -200,9 +261,8 @@ export function WaveformLane({
       return;
     }
 
-    // Trim edges snap to beats on the timeline, which is the layer's own time plus its offset.
-    const snap = (time: number) =>
-      event.shiftKey ? snapToBeat(time + offset, beatLength) - offset : time;
+    // Handles are on the loop's timeline, so they snap straight to its beats.
+    const snap = (time: number) => (event.shiftKey ? snapToBeat(time, beatLength) : time);
     setDraftTrim(
       drag.kind === "trim-start"
         ? clampTrim(snap(trimStart + delta), trimEnd, loopDuration)
@@ -214,8 +274,10 @@ export function WaveformLane({
     if (!dragRef.current) return;
     dragRef.current = null;
     if (draftOffset !== null) commitOffset(draftOffset);
+    if (draftAudioStart !== null) commitAudioStart(draftAudioStart);
     if (draftTrim !== null) onTrimChange?.(draftTrim.start, draftTrim.end);
     setDraftOffset(null);
+    setDraftAudioStart(null);
     setDraftTrim(null);
   }
 
@@ -223,20 +285,18 @@ export function WaveformLane({
     const kind = hitTest(localX(event), event.currentTarget.clientWidth);
     if (kind === "trim-start") onTrimChange?.(0, trimEnd);
     else if (kind === "trim-end") onTrimChange?.(trimStart, loopDuration);
-    else commitOffset(0);
+    else resetPosition();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLCanvasElement>) {
     if (!movable) return;
     const step = event.shiftKey ? beatLength : NUDGE_SECONDS;
-    if (event.key === "ArrowRight") commitOffset(offset + step);
-    else if (event.key === "ArrowLeft") commitOffset(offset - step);
-    else if (event.key === "Home") commitOffset(0);
+    if (event.key === "ArrowRight") nudge(step);
+    else if (event.key === "ArrowLeft") nudge(-step);
+    else if (event.key === "Home") resetPosition();
     else return;
     event.preventDefault();
   }
-
-  const label = formatOffset(shownOffset, loopDuration, beatLength);
 
   return (
     <div className="lane">
@@ -248,10 +308,21 @@ export function WaveformLane({
               tabIndex: 0,
               role: "slider",
               "aria-label": `${name} position`,
-              "aria-valuemin": Math.round((-loopDuration / 2) * 1000),
-              "aria-valuemax": Math.round((loopDuration / 2) * 1000),
-              "aria-valuenow": Math.round(signedOffset(shownOffset, loopDuration) * 1000),
-              "aria-valuetext": label,
+              // For an upload, the value is how much later the song plays, so
+              // right (later) is up, as it is for a take.
+              ...(slides
+                ? {
+                    "aria-valuemin": Math.round(-range.latest * 1000),
+                    "aria-valuemax": Math.round(-range.earliest * 1000),
+                    "aria-valuenow": Math.round(-shownAudioStart * 1000),
+                    "aria-valuetext": formatAudioStart(shownAudioStart),
+                  }
+                : {
+                    "aria-valuemin": Math.round((-loopDuration / 2) * 1000),
+                    "aria-valuemax": Math.round((loopDuration / 2) * 1000),
+                    "aria-valuenow": Math.round(signedOffset(shownOffset, loopDuration) * 1000),
+                    "aria-valuetext": formatOffset(shownOffset, loopDuration, beatLength),
+                  }),
               onPointerDown,
               onPointerMove,
               onPointerUp,

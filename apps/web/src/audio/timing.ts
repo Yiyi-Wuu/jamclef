@@ -27,34 +27,55 @@ export function chooseStartTime(currentTime: number): number {
 }
 
 /**
- * Returns the AudioContext time of the next bar 1 at least one beat after
- * `time`, for a loop that started at `startTime`. Recording starts there.
- * The one-beat gap guarantees a count-in, even when Record is pressed just
- * before a bar 1.
+ * Returns the AudioContext time recording should start: the first bar line at
+ * least `countInBars` bars after `time`, for a loop that started at `startTime`.
+ * Starting at any bar line, not only bar 1, keeps the wait short on long
+ * loops: it is always between the count-in and the count-in plus one bar.
  */
-export function nextLoopStart(time: number, startTime: number, timing: LoopTiming): number {
-  const beatLength = 60 / timing.bpm;
-  const loopLength = timing.beatsPerBar * timing.bars * beatLength;
-  const earliest = time + beatLength;
-  const loopsAhead = Math.max(0, Math.ceil((earliest - startTime) / loopLength));
-  return startTime + loopsAhead * loopLength;
+export function nextBarStart(
+  time: number,
+  startTime: number,
+  timing: LoopTiming,
+  countInBars: number,
+): number {
+  const barLength = barSeconds(timing);
+  const earliest = time + countInBars * barLength;
+  // The tiny allowance stops rounding error from skipping a bar line that
+  // `earliest` lands exactly on.
+  const barsAhead = Math.max(0, Math.ceil((earliest - startTime) / barLength - 1e-9));
+  return startTime + barsAhead * barLength;
+}
+
+/** Which bar of the loop (starting at 1) begins at a bar line returned by nextBarStart. */
+export function barStartingAt(barLineTime: number, startTime: number, timing: LoopTiming): number {
+  const barLength = barSeconds(timing);
+  const barsPassed = Math.round((barLineTime - startTime) / barLength);
+  return (((barsPassed % timing.bars) + timing.bars) % timing.bars) + 1;
+}
+
+/** Length of one bar in seconds. */
+export function barSeconds(timing: LoopTiming): number {
+  return (60 / timing.bpm) * timing.beatsPerBar;
 }
 
 /**
  * Works out which bar and beat the loop is on at `time`,
- * given that playback started at `startTime`.
+ * given that bar 1 first played at `startTime`.
+ * Before `startTime` (a count-in that plays the loop's last bars), it counts
+ * back from the end of the loop.
  * The page calls this about 60 times a second to drive the metronome.
  *
  * How: count the beats played since the start, then split that count into
  * bars and beats. The bar wraps around when the loop repeats.
  */
 export function getLoopPosition(time: number, startTime: number, timing: LoopTiming): LoopPosition {
-  if (time < startTime) return { bar: 1, beat: 1 };
-
+  const beatsPerLoop = timing.beatsPerBar * timing.bars;
   const beatsPassed = ((time - startTime) * timing.bpm) / 60;
+  // Wrap into one loop. The double % also handles negative times.
+  const beatInLoop = ((beatsPassed % beatsPerLoop) + beatsPerLoop) % beatsPerLoop;
 
   return {
-    bar: (Math.floor(beatsPassed / timing.beatsPerBar) % timing.bars) + 1,
-    beat: Math.floor(beatsPassed % timing.beatsPerBar) + 1,
+    bar: Math.floor(beatInLoop / timing.beatsPerBar) + 1,
+    beat: Math.floor(beatInLoop % timing.beatsPerBar) + 1,
   };
 }

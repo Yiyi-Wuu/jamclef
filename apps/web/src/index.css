@@ -185,7 +185,7 @@ body {
 
 .track-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px minmax(80px, 160px) 88px 88px;
+  grid-template-columns: minmax(0, 1fr) 112px minmax(80px, 160px) 88px 88px;
   align-items: center;
   gap: 12px;
 }
@@ -261,7 +261,7 @@ body {
 
 @media (max-width: 480px) {
   .track-controls {
-    grid-template-columns: minmax(0, 1fr) 64px 72px 72px;
+    grid-template-columns: minmax(0, 1fr) 104px 72px 72px;
   }
 
   .track-volume {
@@ -340,4 +340,129 @@ body {
 
 .notice.is-error {
   color: var(--accent);
+}
+
+.record-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.count-in-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.count-in-select select {
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.count-in-select select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.count-in-select select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.toggle-button {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.toggle-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.toggle-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toggle-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-strip {
+  display: grid;
+  gap: 4px;
+}
+
+.file-strip-canvas {
+  display: block;
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: grab;
+  touch-action: none;
+}
+
+.file-strip-canvas:active {
+  cursor: grabbing;
+}
+
+.file-strip-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.file-strip-label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.track-offset-button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.track-offset-button:hover,
+.track-offset-button[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+.track-offset-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-strip-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.file-strip-done {
+  padding: 4px 12px;
 }

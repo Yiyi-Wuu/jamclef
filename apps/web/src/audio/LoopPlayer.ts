@@ -8,13 +8,22 @@
 // - Each track goes through its own GainNode, which sets its volume and mute.
 // - A source node can only be started once, so every Play creates new ones.
 // - When playback starts is decided by chooseStartTime() in timing.ts.
-// - A layer can be moved earlier or later (its offset). Its sound then starts
-//   from a different point in its buffer; the audio itself is never changed.
-// - A layer can be trimmed. The player then plays a copy that is silent
-//   outside the trim, and keeps the original so the trim can be changed.
-import { layerPosition, wrapTime } from "./layerOffset";
+// - The metronome is a hidden click track that loops along with the mix. Its
+//   volume turns it on and off, including just for a count-in.
+// - An uploaded layer keeps its whole file (`fullAudio`). Its buffer is the
+//   one-loop window starting at `audioStart`. Moving an upload slides this
+//   window, with silence where it runs off either end of the file, so fresh
+//   audio comes in instead of the same audio wrapping round.
+// - A recorded take's audio is moved by its offset, which rotates it round
+//   the loop. Uploads keep an offset of 0.
+// - Any layer can be trimmed to a window on the loop's timeline that stays put while the
+//   audio moves. The player plays a copy with both built in (see renderClip)
+//   and keeps the original so both can be changed again.
+import { createLayerBuffer } from "./layerBuffer";
+import { wrapTime } from "./layerOffset";
 import { chooseStartTime } from "./timing";
-import { applyTrim, clampTrim, isTrimmed } from "./trim";
+import { clampTrim, isTrimmed, renderClip, type Trim } from "./trim";
+import { audioStartRange, clampAudioStart } from "./uploadLayer";
 
 export const LOOP_TRACK_ID = "loop";
 
@@ -24,13 +33,24 @@ export interface TrackInfo {
   name: string;
   volume: number;
   muted: boolean;
-  /** How far the track has been moved later, in seconds, from 0 up to the loop length. */
+  /**
+   * How far the track's audio has been moved later, in seconds, from 0 up to
+   * the loop length. The audio rotates: what goes past the end comes round.
+   * Always 0 for uploads, which slide with `audioStart` instead.
+   */
   offset: number;
-  /** The part of the track's own audio that is kept, in seconds. */
+  /** The part of the loop's timeline where the track plays, in seconds. */
   trimStart: number;
   trimEnd: number;
-  /** The recorded audio, untrimmed. */
+  /** One loop of the layer's audio, untrimmed. */
   buffer: AudioBuffer;
+  /** For uploads: the whole file, mono. Null for recorded takes. */
+  fullAudio: Float32Array | null;
+  /**
+   * Where `buffer` starts in `fullAudio`, in seconds. Negative means the song
+   * begins that long after bar 1. Always 0 for takes.
+   */
+  audioStart: number;
 }
 
 interface Track extends TrackInfo {
@@ -46,6 +66,9 @@ const VOLUME_SMOOTHING_SECONDS = 0.01;
 export class LoopPlayer {
   private readonly tracks = new Map<string, Track>();
   private startedAt: number | null = null;
+  private soundStartedAt: number | null = null;
+  private clickTrack: Track | null = null;
+  private metronomeOn = false;
 
   constructor(
     private readonly context: AudioContext,
@@ -64,9 +87,20 @@ export class LoopPlayer {
     return this.context.currentTime;
   }
 
-  /** The audio-clock time playback started, or null when stopped. */
+  /**
+   * The audio-clock time of the mix's first bar 1, or null when stopped.
+   * All bar and beat math counts from here.
+   */
   get startTime(): number | null {
     return this.startedAt;
+  }
+
+  /**
+   * The audio-clock time the sound began, or null when stopped. Earlier than
+   * startTime when playback began with a lead-in (see play()).
+   */
+  get soundStartTime(): number | null {
+    return this.soundStartedAt;
   }
 
   get isPlaying(): boolean {
@@ -83,9 +117,49 @@ export class LoopPlayer {
     return this.loopTrack().buffer.length;
   }
 
+  /** Whether the metronome clicks through the whole mix, not just count-ins. */
+  get metronome(): boolean {
+    return this.metronomeOn;
+  }
+
+  /** Gives the player one loop of clicks to use as the metronome (see click.ts). */
+  setClickBuffer(buffer: AudioBuffer): void {
+    if (buffer.length !== this.loopFrames) {
+      throw new Error(`Click is ${buffer.length} samples, but the loop is ${this.loopFrames}`);
+    }
+    if (this.clickTrack) {
+      this.stopSource(this.clickTrack);
+      this.clickTrack.gain.disconnect();
+    }
+    this.clickTrack = this.createTrack("click", "Click", buffer);
+    this.clickTrack.gain.gain.value = this.metronomeOn ? 1 : 0;
+    if (this.startedAt !== null) this.startInSync(this.clickTrack, this.startedAt);
+  }
+
+  /** Turns the metronome on or off. This also ends any count-in clicks. */
+  setMetronome(on: boolean): void {
+    this.metronomeOn = on;
+    const gain = this.clickTrack?.gain.gain;
+    if (!gain) return;
+    gain.cancelScheduledValues(this.context.currentTime);
+    gain.setTargetAtTime(on ? 1 : 0, this.context.currentTime, VOLUME_SMOOTHING_SECONDS);
+  }
+
+  /**
+   * Clicks from now until `until` (AudioContext time), even with the
+   * metronome off. Used for count-ins.
+   */
+  clickUntil(until: number): void {
+    const gain = this.clickTrack?.gain.gain;
+    if (!gain || this.metronomeOn) return;
+    gain.cancelScheduledValues(this.context.currentTime);
+    gain.setValueAtTime(1, this.context.currentTime);
+    gain.setValueAtTime(0, until);
+  }
+
   getTracks(): TrackInfo[] {
     return [...this.tracks.values()].map(
-      ({ id, name, volume, muted, offset, trimStart, trimEnd, buffer }) => ({
+      ({ id, name, volume, muted, offset, trimStart, trimEnd, buffer, fullAudio, audioStart }) => ({
         id,
         name,
         volume,
@@ -94,29 +168,68 @@ export class LoopPlayer {
         trimStart,
         trimEnd,
         buffer,
+        fullAudio,
+        audioStart,
       }),
     );
   }
 
-  /** Adds a recorded layer. If the mix is playing, the layer joins in sync. */
-  addLayer(id: string, name: string, buffer: AudioBuffer): void {
+  /**
+   * Adds a layer. If the mix is playing, the layer joins in sync.
+   * For an upload, pass the whole file as `fullAudio` so it can be slid later;
+   * `buffer` is then its first loop.
+   */
+  addLayer(
+    id: string,
+    name: string,
+    buffer: AudioBuffer,
+    fullAudio: Float32Array | null = null,
+  ): void {
     if (this.tracks.has(id)) throw new Error(`Track "${id}" already exists`);
     if (buffer.length !== this.loopFrames) {
       throw new Error(`Layer is ${buffer.length} samples, but the loop is ${this.loopFrames}`);
     }
     const track = this.addTrack(id, name, buffer);
+    track.fullAudio = fullAudio;
     if (this.startedAt !== null) this.startInSync(track, this.startedAt);
   }
 
   /**
-   * Moves a layer later by `offset` seconds (negative moves it earlier).
+   * Slides an uploaded layer's audio: bar 1 then plays the file from `seconds`
+   * in. Negative starts the song that long after bar 1. Parts of the loop
+   * before or after the file are silent, and some of the song always stays
+   * in the loop (see audioStartRange). Does nothing for recorded takes, which
+   * have no extra audio.
+   */
+  setAudioStart(id: string, seconds: number): void {
+    const track = this.tracks.get(id);
+    if (!track?.fullAudio) return;
+    const rate = this.context.sampleRate;
+    const range = audioStartRange(track.fullAudio.length / rate, this.loopDuration);
+    const start = clampAudioStart(seconds, range);
+    track.audioStart = start;
+    track.buffer = createLayerBuffer(
+      this.context,
+      track.fullAudio,
+      Math.round(start * rate),
+      this.loopFrames,
+    );
+    this.refreshPlayBuffer(track);
+    if (this.startedAt !== null) this.startInSync(track, this.startedAt);
+  }
+
+  /**
+   * Moves a layer's audio later by `offset` seconds (negative moves it
+   * earlier). It rotates round the loop; the trim window stays where it is.
    * While playing, the layer switches to its new position at the next
    * scheduled moment, so there is no gap or overlap in the sound.
+   * Does nothing for uploads, which are moved with setAudioStart.
    */
   setOffset(id: string, offset: number): void {
     const track = this.tracks.get(id);
-    if (!track || id === LOOP_TRACK_ID) return;
+    if (!track || id === LOOP_TRACK_ID || track.fullAudio) return;
     track.offset = wrapTime(offset, this.loopDuration);
+    this.refreshPlayBuffer(track);
     if (this.startedAt !== null) this.startInSync(track, this.startedAt);
   }
 
@@ -130,10 +243,15 @@ export class LoopPlayer {
     const trim = clampTrim(start, end, this.loopDuration);
     track.trimStart = trim.start;
     track.trimEnd = trim.end;
-    track.playBuffer = isTrimmed(trim, this.loopDuration)
-      ? this.trimmedCopy(track.buffer, trim.start, trim.end)
-      : track.buffer;
+    this.refreshPlayBuffer(track);
     if (this.startedAt !== null) this.startInSync(track, this.startedAt);
+  }
+
+  /** Rebuilds what a track plays from its buffer, move and trim. */
+  private refreshPlayBuffer(track: Track): void {
+    const trim = { start: track.trimStart, end: track.trimEnd };
+    const unchanged = track.offset === 0 && !isTrimmed(trim, this.loopDuration);
+    track.playBuffer = unchanged ? track.buffer : this.clipCopy(track.buffer, trim, track.offset);
   }
 
   removeLayer(id: string): void {
@@ -159,7 +277,12 @@ export class LoopPlayer {
     this.applyGain(track);
   }
 
-  async play(): Promise<void> {
+  /**
+   * Starts the mix. With a `leadIn` (seconds), bar 1 arrives that long after
+   * the sound starts, and the loop's last bars play first as a count-in, like
+   * a DAW's pre-roll. Recording from stopped uses this.
+   */
+  async play(leadIn = 0): Promise<void> {
     if (this.startedAt !== null) return;
 
     // Browsers keep audio paused until the user clicks something.
@@ -167,16 +290,18 @@ export class LoopPlayer {
     if (this.context.state === "suspended") await this.context.resume();
 
     const when = chooseStartTime(this.context.currentTime);
-    for (const track of this.tracks.values()) {
-      this.startSource(track, when, layerPosition(0, track.offset, this.loopDuration));
+    this.startedAt = when + leadIn;
+    this.soundStartedAt = when;
+    for (const track of this.allTracks()) {
+      this.startSource(track, when, wrapTime(when - this.startedAt, this.loopDuration));
     }
-    this.startedAt = when;
   }
 
   stop(): void {
     if (this.startedAt === null) return;
-    for (const track of this.tracks.values()) this.stopSource(track);
+    for (const track of this.allTracks()) this.stopSource(track);
     this.startedAt = null;
+    this.soundStartedAt = null;
   }
 
   private loopTrack(): Track {
@@ -185,14 +310,28 @@ export class LoopPlayer {
     return track;
   }
 
+  /** The mix's tracks plus the click track, which isn't listed in getTracks(). */
+  private allTracks(): Track[] {
+    const tracks = [...this.tracks.values()];
+    return this.clickTrack ? [...tracks, this.clickTrack] : tracks;
+  }
+
   private addTrack(id: string, name: string, buffer: AudioBuffer): Track {
+    const track = this.createTrack(id, name, buffer);
+    this.tracks.set(id, track);
+    return track;
+  }
+
+  private createTrack(id: string, name: string, buffer: AudioBuffer): Track {
     const gain = this.context.createGain();
     gain.connect(this.context.destination);
-    const track: Track = {
+    return {
       id,
       name,
       buffer,
       playBuffer: buffer,
+      fullAudio: null,
+      audioStart: 0,
       gain,
       volume: 1,
       muted: false,
@@ -201,8 +340,6 @@ export class LoopPlayer {
       trimEnd: buffer.duration,
       source: null,
     };
-    this.tracks.set(id, track);
-    return track;
   }
 
   /**
@@ -211,8 +348,10 @@ export class LoopPlayer {
    * the new one starts.
    */
   private startInSync(track: Track, mixStartedAt: number): void {
-    const when = Math.max(chooseStartTime(this.context.currentTime), mixStartedAt);
-    const position = layerPosition(when - mixStartedAt, track.offset, this.loopDuration);
+    // During a lead-in, `when` is before mixStartedAt. wrapTime turns that
+    // into a point near the end of the loop, matching the other tracks.
+    const when = chooseStartTime(this.context.currentTime);
+    const position = wrapTime(when - mixStartedAt, this.loopDuration);
     this.stopSource(track, when);
     this.startSource(track, when, position);
   }
@@ -226,14 +365,14 @@ export class LoopPlayer {
     track.source = source;
   }
 
-  private trimmedCopy(buffer: AudioBuffer, start: number, end: number): AudioBuffer {
+  private clipCopy(buffer: AudioBuffer, trim: Trim, offset: number): AudioBuffer {
     const copy = this.context.createBuffer(
       buffer.numberOfChannels,
       buffer.length,
       buffer.sampleRate,
     );
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      const samples = applyTrim(buffer.getChannelData(channel), buffer.sampleRate, { start, end });
+      const samples = renderClip(buffer.getChannelData(channel), buffer.sampleRate, trim, offset);
       copy.copyToChannel(samples, channel);
     }
     return copy;

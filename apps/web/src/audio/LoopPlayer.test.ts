@@ -18,7 +18,12 @@ function makeFakeGain() {
   return {
     connect: vi.fn(),
     disconnect: vi.fn(),
-    gain: { value: 1, setTargetAtTime: vi.fn() },
+    gain: {
+      value: 1,
+      setTargetAtTime: vi.fn(),
+      setValueAtTime: vi.fn(),
+      cancelScheduledValues: vi.fn(),
+    },
   };
 }
 
@@ -28,6 +33,7 @@ function makeFakeContext() {
 
   const context = {
     currentTime: 3,
+    sampleRate: 48000,
     state: "suspended" as AudioContextState,
     destination: {},
     resume: vi.fn(async () => {
@@ -184,24 +190,37 @@ describe("LoopPlayer", () => {
     expect(player.getTracks()).toHaveLength(1);
   });
 
-  it("starts a moved layer from the matching point in its audio", async () => {
-    const { sources, player } = makePlayer();
+  it("plays a moved layer from a copy with the move built in", async () => {
+    const { context, sources, player } = makePlayer();
     player.addLayer("take-1", "Take 1", layerBuffer);
     player.setOffset("take-1", 1); // 1 s later
 
     await player.play();
 
-    // At the mix start, a layer moved 1 s later is 1 s from its end.
-    expect(sources[1]?.start).toHaveBeenCalledWith(player.startTime, 7);
+    expect(context.createBuffer).toHaveBeenCalledWith(1, 384000, 48000);
+    expect(sources[1]?.buffer).not.toBe(layerBuffer);
+    // Every track starts from the loop's start; the move is in the copy.
+    expect(sources[1]?.start).toHaveBeenCalledWith(player.startTime, 0);
   });
 
-  it("keeps offsets inside the loop, so moving earlier wraps to the end", () => {
+  it("keeps offsets inside the loop, so moving earlier rotates to the end", () => {
     const { player } = makePlayer();
     player.addLayer("take-1", "Take 1", layerBuffer);
 
     player.setOffset("take-1", -1);
 
     expect(player.getTracks()[1]?.offset).toBe(7);
+  });
+
+  it("goes back to the original audio when the move is undone", async () => {
+    const { sources, player } = makePlayer();
+    player.addLayer("take-1", "Take 1", layerBuffer);
+
+    player.setOffset("take-1", 1);
+    player.setOffset("take-1", 0);
+    await player.play();
+
+    expect(sources[1]?.buffer).toBe(layerBuffer);
   });
 
   it("switches a playing layer to its new position with no gap", async () => {
@@ -215,7 +234,7 @@ describe("LoopPlayer", () => {
 
     const [when, position] = sources[2]?.start.mock.calls[0] ?? [];
     expect(sources[1]?.stop).toHaveBeenCalledWith(when);
-    expect(position).toBeCloseTo(when - startedAt - 0.5);
+    expect(position).toBeCloseTo(when - startedAt);
   });
 
   it("never moves the loop itself", () => {
@@ -258,5 +277,132 @@ describe("LoopPlayer", () => {
 
     const [when] = sources[2]?.start.mock.calls[0] ?? [];
     expect(sources[1]?.stop).toHaveBeenCalledWith(when);
+  });
+
+  it("plays the loop's end first when started with a lead-in", async () => {
+    const { sources, player } = makePlayer();
+
+    await player.play(2); // a 2-second count-in
+
+    const [when, position] = sources[0]?.start.mock.calls[0] ?? [];
+    expect(player.soundStartTime).toBe(when);
+    expect(player.startTime).toBe(when + 2);
+    expect(position).toBeCloseTo(6); // the last 2 s of the 8 s loop
+  });
+
+  it("plays the click track with the mix but doesn't list it as a track", async () => {
+    const { sources, player } = makePlayer();
+    player.setClickBuffer(layerBuffer);
+
+    await player.play();
+
+    expect(sources.map((source) => source.buffer)).toEqual([loopBuffer, layerBuffer]);
+    expect(player.getTracks()).toHaveLength(1);
+  });
+
+  it("keeps the click silent until the metronome is turned on", () => {
+    const { gains, player } = makePlayer();
+    player.setClickBuffer(layerBuffer);
+    const click = gains[1]?.gain;
+    expect(click?.value).toBe(0);
+
+    player.setMetronome(true);
+
+    expect(click?.setTargetAtTime.mock.calls[0]?.[0]).toBe(1);
+  });
+
+  it("clicks for a count-in, then goes quiet at the given time", () => {
+    const { gains, player } = makePlayer();
+    player.setClickBuffer(layerBuffer);
+
+    player.clickUntil(12);
+
+    const click = gains[1]?.gain;
+    expect(click?.setValueAtTime.mock.calls).toEqual([
+      [1, 3],
+      [0, 12],
+    ]);
+  });
+
+  it("doesn't schedule count-in clicks when the metronome is already on", () => {
+    const { gains, player } = makePlayer();
+    player.setClickBuffer(layerBuffer);
+    player.setMetronome(true);
+
+    player.clickUntil(12);
+
+    expect(gains[1]?.gain.setValueAtTime).not.toHaveBeenCalled();
+  });
+
+  it("slides an upload's audio to play a later part of the file", () => {
+    const { context, player } = makePlayer();
+    const file = new Float32Array(384000 * 3).fill(0.5); // 24 s of audio
+    player.addLayer("upload-1", "Song", layerBuffer, file);
+
+    player.setAudioStart("upload-1", 4);
+
+    const track = player.getTracks()[1];
+    expect(track?.audioStart).toBe(4);
+    expect(track?.buffer).not.toBe(layerBuffer);
+    expect(context.createBuffer).toHaveBeenLastCalledWith(1, 384000, 48000);
+  });
+
+  it("starts the song partway into the loop, with silence before it", () => {
+    const { context, player } = makePlayer();
+    const file = new Float32Array(384000 * 3).fill(0.5); // 24 s of audio
+    player.addLayer("upload-1", "Song", layerBuffer, file);
+
+    player.setAudioStart("upload-1", -2);
+
+    expect(player.getTracks()[1]?.audioStart).toBe(-2);
+    const buffer = context.createBuffer.mock.results.at(-1)?.value;
+    const samples = buffer.copyToChannel.mock.calls[0][0] as Float32Array;
+    expect(samples[96000 - 1]).toBe(0); // just before 2 s: silence
+    expect(samples[96000]).toBe(0.5); // from 2 s: the song
+    expect(samples[384000 - 1]).toBe(0.5);
+  });
+
+  it("plays silence after the song ends", () => {
+    const { context, player } = makePlayer();
+    const file = new Float32Array(384000 * 3).fill(0.5); // 24 s of audio
+    player.addLayer("upload-1", "Song", layerBuffer, file);
+
+    player.setAudioStart("upload-1", 20);
+
+    expect(player.getTracks()[1]?.audioStart).toBe(20);
+    const buffer = context.createBuffer.mock.results.at(-1)?.value;
+    const samples = buffer.copyToChannel.mock.calls[0][0] as Float32Array;
+    expect(samples[192000 - 1]).toBe(0.5); // the song's last 4 s
+    expect(samples[192000]).toBe(0); // then silence
+  });
+
+  it("keeps some of the song in the loop, however far it's slid", () => {
+    const { player } = makePlayer();
+    const file = new Float32Array(384000 * 3); // 24 s
+    player.addLayer("upload-1", "Song", layerBuffer, file);
+
+    player.setAudioStart("upload-1", 30);
+    expect(player.getTracks()[1]?.audioStart).toBeCloseTo(23.95);
+
+    player.setAudioStart("upload-1", -10);
+    expect(player.getTracks()[1]?.audioStart).toBeCloseTo(-7.95);
+  });
+
+  it("doesn't rotate an upload, which slides instead", () => {
+    const { player } = makePlayer();
+    player.addLayer("upload-1", "Song", layerBuffer, new Float32Array(384000 * 3));
+
+    player.setOffset("upload-1", 1);
+
+    expect(player.getTracks()[1]?.offset).toBe(0);
+  });
+
+  it("can't slide a recorded take, which has no extra audio", () => {
+    const { player } = makePlayer();
+    player.addLayer("take-1", "Take 1", layerBuffer);
+
+    player.setAudioStart("take-1", 2);
+
+    expect(player.getTracks()[1]?.audioStart).toBe(0);
   });
 });

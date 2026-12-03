@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
+import { makeClickSamples } from "./audio/click";
 import { wrapTime } from "./audio/layerOffset";
 import { loadAudio } from "./audio/loadAudio";
 import { LOOP_TRACK_ID, LoopPlayer, type TrackInfo } from "./audio/LoopPlayer";
 import { recordLayer } from "./audio/recordLayer";
 import { RecordingCancelledError, TakeRecorder } from "./audio/TakeRecorder";
+import { barSeconds } from "./audio/timing";
+import { decodeLayerFile, layerNameFromFile } from "./audio/uploadLayer";
 import { useLoopPosition } from "./audio/useLoopPosition";
 import { Metronome } from "./components/Metronome";
 import { RecordPanel } from "./components/RecordPanel";
@@ -15,7 +19,12 @@ import { SAMPLE_LOOP } from "./loops";
  * permission). active: the take is counting in or recording toward targetTime.
  */
 type RecordState =
-  { phase: "idle" } | { phase: "starting" } | { phase: "active"; targetTime: number };
+  | { phase: "idle" }
+  | { phase: "starting" }
+  | { phase: "active"; targetTime: number; startBar: number };
+
+/** Count-in lengths offered next to the Record button, in bars. */
+const COUNT_IN_OPTIONS = [1, 2, 4];
 
 /** The result of the last take, shown until the next one starts. */
 type Notice = { kind: "success" | "info" | "error"; text: string };
@@ -43,10 +52,15 @@ export function App() {
   const [tracks, setTracks] = useState<TrackInfo[]>([]);
   const [recordState, setRecordState] = useState<RecordState>({ phase: "idle" });
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [countInBars, setCountInBars] = useState(1);
+  const [metronome, setMetronome] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const progress = useLoopPosition(player, loop.timing, playing);
 
   const recorderRef = useRef<TakeRecorder | null>(null);
   const takeCountRef = useRef(0);
+  const uploadCountRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load the loop once when the page opens.
   useEffect(() => {
@@ -57,6 +71,16 @@ export function App() {
       .then((buffer) => {
         if (cancelled) return;
         const newPlayer = new LoopPlayer(context, buffer, loop.title);
+
+        const click = context.createBuffer(1, newPlayer.loopFrames, context.sampleRate);
+        const clickSamples = makeClickSamples(
+          context.sampleRate,
+          newPlayer.loopFrames,
+          loop.timing,
+        );
+        click.copyToChannel(clickSamples, 0);
+        newPlayer.setClickBuffer(click);
+
         setPlayer(newPlayer);
         setTracks(newPlayer.getTracks());
       })
@@ -71,7 +95,7 @@ export function App() {
       recorderRef.current = null;
       void context.close();
     };
-  }, [loop.url, loop.title]);
+  }, [loop.url, loop.title, loop.timing]);
 
   async function togglePlay() {
     if (!player) return;
@@ -86,15 +110,31 @@ export function App() {
   }
 
   async function record() {
-    if (!player || !player.isPlaying || recordState.phase !== "idle") return;
+    if (!player || recordState.phase !== "idle") return;
     setNotice(null);
     setRecordState({ phase: "starting" });
+    let startedPlayback = false;
 
     try {
+      // Open the mic first, so a permission prompt can't eat into the count-in.
       recorderRef.current ??= await TakeRecorder.create(player.audioContext);
 
-      const buffer = await recordLayer(player, recorderRef.current, loop.timing, (targetTime) =>
-        setRecordState({ phase: "active", targetTime }),
+      // Recording from stopped starts playback, with the count-in as pre-roll.
+      if (!player.isPlaying) {
+        await player.play(countInBars * barSeconds(loop.timing));
+        setPlaying(true);
+        startedPlayback = true;
+      }
+
+      const buffer = await recordLayer(
+        player,
+        recorderRef.current,
+        loop.timing,
+        countInBars,
+        (targetTime, startBar) => {
+          player.clickUntil(targetTime);
+          setRecordState({ phase: "active", targetTime, startBar });
+        },
       );
 
       takeCountRef.current += 1;
@@ -103,6 +143,13 @@ export function App() {
       setTracks(player.getTracks());
       setNotice({ kind: "success", text: `Take ${number} added to the mix.` });
     } catch (err) {
+      // Silence any count-in clicks still to come.
+      player.setMetronome(player.metronome);
+      // If Record started playback, cancelling stops it again, like a DAW.
+      if (startedPlayback && player.isPlaying) {
+        player.stop();
+        setPlaying(false);
+      }
       setNotice(
         err instanceof RecordingCancelledError
           ? { kind: "info", text: "Recording discarded." }
@@ -113,11 +160,49 @@ export function App() {
     }
   }
 
+  function toggleMetronome() {
+    if (!player) return;
+    player.setMetronome(!metronome);
+    setMetronome(!metronome);
+  }
+
+  async function uploadLayer(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    // Clear the picker so choosing the same file again still triggers a change.
+    input.value = "";
+    if (!player || !file) return;
+
+    setNotice(null);
+    setUploading(true);
+    try {
+      const { buffer, fullAudio } = await decodeLayerFile(
+        player.audioContext,
+        file,
+        player.loopFrames,
+      );
+      uploadCountRef.current += 1;
+      const name = layerNameFromFile(file.name);
+      player.addLayer(`upload-${uploadCountRef.current}`, name, buffer, fullAudio);
+      setTracks(player.getTracks());
+      setNotice({
+        kind: "success",
+        text: `"${name}" added. Drag the box in its song strip to pick which part plays.`,
+      });
+    } catch (err) {
+      setNotice({ kind: "error", text: errorMessage(err) });
+    } finally {
+      setUploading(false);
+    }
+  }
+
   const getAudioTime = useCallback(() => player?.currentTime ?? 0, [player]);
 
   const getPlayhead = useCallback(() => {
     const startTime = player?.startTime ?? null;
-    if (!player || startTime === null || player.currentTime < startTime) return null;
+    const soundStart = player?.soundStartTime ?? null;
+    if (!player || startTime === null || soundStart === null) return null;
+    if (player.currentTime < soundStart) return null;
     return wrapTime(player.currentTime - startTime, player.loopDuration) / player.loopDuration;
   }, [player]);
 
@@ -141,6 +226,11 @@ export function App() {
     if (player) setTracks(player.getTracks());
   }
 
+  function changeAudioStart(id: string, seconds: number) {
+    player?.setAudioStart(id, seconds);
+    if (player) setTracks(player.getTracks());
+  }
+
   function deleteLayer(id: string) {
     player?.removeLayer(id);
     if (player) setTracks(player.getTracks());
@@ -148,7 +238,7 @@ export function App() {
 
   const hint = playing
     ? "Wear headphones so the mic doesn't pick up the speakers."
-    : "Press Play, then Record to add a layer.";
+    : "Press Record to record a layer after the count-in, or Play to listen.";
 
   return (
     <main className="page">
@@ -179,6 +269,15 @@ export function App() {
           >
             {playing ? "Stop" : "Play"}
           </button>
+          <button
+            type="button"
+            className="toggle-button"
+            aria-pressed={metronome}
+            onClick={toggleMetronome}
+            disabled={!player}
+          >
+            Click
+          </button>
           <span className="player-status" role="status">
             {loadError
               ? `Couldn't load the loop: ${loadError}`
@@ -194,15 +293,46 @@ export function App() {
       <section className="player" aria-label="Layers">
         <div className="section-heading">
           <h2 className="section-title">Mix</h2>
-          <button
-            type="button"
-            className="record-button"
-            onClick={() => void record()}
-            disabled={!playing || recordState.phase !== "idle"}
-          >
-            <span className="rec-dot" aria-hidden="true" />
-            Record layer
-          </button>
+          <div className="record-controls">
+            <label className="count-in-select">
+              Count-in
+              <select
+                value={countInBars}
+                onChange={(event) => setCountInBars(Number(event.target.value))}
+                disabled={recordState.phase !== "idle"}
+              >
+                {COUNT_IN_OPTIONS.map((bars) => (
+                  <option key={bars} value={bars}>
+                    {bars === 1 ? "1 bar" : `${bars} bars`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*"
+              hidden
+              onChange={(event) => void uploadLayer(event)}
+            />
+            <button
+              type="button"
+              className="record-button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!player || uploading || recordState.phase !== "idle"}
+            >
+              {uploading ? "Adding…" : "Upload"}
+            </button>
+            <button
+              type="button"
+              className="record-button"
+              onClick={() => void record()}
+              disabled={!player || recordState.phase !== "idle"}
+            >
+              <span className="rec-dot" aria-hidden="true" />
+              Record layer
+            </button>
+          </div>
         </div>
 
         {recordState.phase === "starting" && (
@@ -215,6 +345,7 @@ export function App() {
           <RecordPanel
             getTime={getAudioTime}
             targetTime={recordState.targetTime}
+            startBar={recordState.startBar}
             loopDuration={player.loopDuration}
             timing={loop.timing}
             onStopAndKeep={() => recorderRef.current?.stop()}
@@ -243,12 +374,15 @@ export function App() {
               onMutedChange={changeMuted}
               onOffsetChange={changeOffset}
               onTrimChange={changeTrim}
+              onAudioStartChange={changeAudioStart}
               onDelete={deleteLayer}
             />
             {tracks.length > 1 && (
               <p className="player-status">
-                Drag a layer to move it, or drag its edges to trim it. Hold Shift to snap to beats.
-                Double-click to undo.
+                Drag a layer to move its audio, or drag the two handles to choose where it plays. A
+                recording wraps round the loop as it moves. An upload slides along the song instead:
+                drag it left to bring in later parts, or use the box in the song strip. Hold Shift
+                to snap to beats. Double-click to undo.
               </p>
             )}
           </>

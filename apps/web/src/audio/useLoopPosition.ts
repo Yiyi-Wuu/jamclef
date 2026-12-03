@@ -7,7 +7,7 @@ import { getLoopPosition, type LoopPosition, type LoopTiming } from "./timing";
 
 export interface LoopProgress {
   position: LoopPosition;
-  /** Whole seconds since playback started, for the "playing for" timer. */
+  /** Whole seconds since the sound started, for the "playing for" timer. */
   elapsedSeconds: number;
 }
 
@@ -24,10 +24,12 @@ export function useLoopPosition(
     let frame = 0;
     const tick = () => {
       const startTime = player.startTime;
-      if (startTime !== null) {
-        const now = player.currentTime;
+      const soundStart = player.soundStartTime;
+      const now = player.currentTime;
+      // Wait until the sound has actually started (it's scheduled slightly ahead).
+      if (startTime !== null && soundStart !== null && now >= soundStart) {
         const position = getLoopPosition(now, startTime, timing);
-        const elapsedSeconds = Math.max(0, Math.floor(now - startTime));
+        const elapsedSeconds = Math.floor(now - soundStart);
         setProgress((previous) =>
           previous &&
           previous.position.bar === position.bar &&

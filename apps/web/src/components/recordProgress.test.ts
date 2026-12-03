@@ -43,4 +43,13 @@ describe("getRecordProgress", () => {
       fraction: 1,
     });
   });
+
+  it("counts bars from the bar the take started at", () => {
+    // Started at bar 3; 2.5 s in is one bar later.
+    expect(getRecordProgress(TARGET + 2.5, TARGET, LOOP, timing, 3)).toMatchObject({ bar: 4 });
+  });
+
+  it("wraps back to bar 1 after the loop's last bar", () => {
+    expect(getRecordProgress(TARGET + 5, TARGET, LOOP, timing, 3)).toMatchObject({ bar: 1 });
+  });
 });

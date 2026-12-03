@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatOffset, layerPosition, signedOffset, snapToBeat, wrapTime } from "./layerOffset";
+import { formatOffset, signedOffset, snapToBeat, wrapTime } from "./layerOffset";
 
 // 120 BPM, 4/4, 4 bars: a beat is 0.5 s and the loop is 8 s.
 const LOOP = 8;
@@ -16,22 +16,6 @@ describe("wrapTime", () => {
 
   it("wraps negative times to the end of the loop", () => {
     expect(wrapTime(-1, LOOP)).toBe(7);
-  });
-});
-
-describe("layerPosition", () => {
-  it("plays from the start when the layer hasn't moved", () => {
-    expect(layerPosition(0, 0, LOOP)).toBe(0);
-  });
-
-  it("is behind the mix by the offset when moved later", () => {
-    // 3 s into the mix, a layer moved 1 s later is at its 2 s point.
-    expect(layerPosition(3, 1, LOOP)).toBe(2);
-  });
-
-  it("wraps around when the layer is moved past the mix position", () => {
-    // At the mix start, a layer moved 1 s later is 1 s from its end.
-    expect(layerPosition(0, 1, LOOP)).toBe(7);
   });
 });
 

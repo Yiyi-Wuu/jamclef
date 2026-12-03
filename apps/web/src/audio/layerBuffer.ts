@@ -17,14 +17,33 @@ export function cutLoop(
   return out;
 }
 
-/** Wraps one loop of samples in an AudioBuffer the player can use. */
+/**
+ * Moves every sample `shift` places later, wrapping the end round to the
+ * start. A take that began at bar 3 is rotated so its bar 3 audio lands at
+ * bar 3's place in the loop.
+ */
+export function rotateLater(samples: Float32Array, shift: number): Float32Array<ArrayBuffer> {
+  const length = samples.length;
+  const out = new Float32Array(length);
+  if (length === 0) return out;
+  const by = ((shift % length) + length) % length;
+  out.set(samples.subarray(0, length - by), by);
+  out.set(samples.subarray(length - by), 0);
+  return out;
+}
+
+/**
+ * Wraps one loop of samples in an AudioBuffer the player can use.
+ * `loopPosition` is where in the loop the take began, in samples (0 for bar 1).
+ */
 export function createLayerBuffer(
   context: BaseAudioContext,
   samples: Float32Array,
   start: number,
   loopFrames: number,
+  loopPosition = 0,
 ): AudioBuffer {
   const buffer = context.createBuffer(1, loopFrames, context.sampleRate);
-  buffer.copyToChannel(cutLoop(samples, start, loopFrames), 0);
+  buffer.copyToChannel(rotateLater(cutLoop(samples, start, loopFrames), loopPosition), 0);
   return buffer;
 }

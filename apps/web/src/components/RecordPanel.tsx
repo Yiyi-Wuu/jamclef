@@ -1,4 +1,4 @@
-// Shown while a take is in progress: a count-in before bar 1, then a progress
+// Shown while a take is in progress: a count-in before recording starts, then a progress
 // bar across the loop with buttons to stop early or throw the take away.
 import { useEffect, useState } from "react";
 import type { LoopTiming } from "../audio/timing";
@@ -7,8 +7,10 @@ import { getRecordProgress } from "./recordProgress";
 interface RecordPanelProps {
   /** Reads the AudioContext clock. */
   getTime: () => number;
-  /** AudioContext time of the bar 1 the take starts at. */
+  /** AudioContext time of the bar line the take starts at. */
   targetTime: number;
+  /** The bar of the loop recording starts at. */
+  startBar: number;
   loopDuration: number;
   timing: LoopTiming;
   onStopAndKeep: () => void;
@@ -18,6 +20,7 @@ interface RecordPanelProps {
 export function RecordPanel({
   getTime,
   targetTime,
+  startBar,
   loopDuration,
   timing,
   onStopAndKeep,
@@ -34,12 +37,12 @@ export function RecordPanel({
     return () => cancelAnimationFrame(frame);
   }, [getTime]);
 
-  const progress = getRecordProgress(now, targetTime, loopDuration, timing);
+  const progress = getRecordProgress(now, targetTime, loopDuration, timing, startBar);
 
   if (progress.phase === "count-in") {
     return (
       <div className="record-panel">
-        <p className="record-panel-label">Recording starts at bar 1 in</p>
+        <p className="record-panel-label">{`Recording starts at bar ${startBar} in`}</p>
         <p className="count-in" aria-live="assertive">
           {progress.beatsLeft}
         </p>
