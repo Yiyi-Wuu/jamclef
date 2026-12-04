@@ -1,0 +1,51 @@
+// The database tables. Prisma turns this file into SQL migrations
+// (`npm run db:migrate -w @jamclef/api`) and into a typed client the API uses
+// to read and write rows (`npm run db:generate -w @jamclef/api`).
+//
+// Only small facts live here: timing, names and mix settings. Audio files
+// live in file storage.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum LayerKind {
+  take
+  upload
+}
+
+// A jam: a loop with a title and a tempo.
+// Matches `createJamRequestSchema` in packages/shared/src/jam.ts.
+model Jam {
+  id          String   @id @default(uuid()) @db.Uuid()
+  title       String
+  bpm         Float
+  beatsPerBar Int
+  bars        Int
+  createdAt   DateTime @default(now())
+  layers      Layer[]
+}
+
+// A layer on top of a jam: a recorded take or an uploaded file, with its
+// mix settings. Matches `layerSchema` in packages/shared/src/jam.ts.
+model Layer {
+  id         String    @id @default(uuid()) @db.Uuid()
+  name       String
+  kind       LayerKind
+  createdAt  DateTime  @default(now())
+  jamId      String    @db.Uuid
+  jam        Jam       @relation(fields: [jamId], references: [id], onDelete: Cascade)
+  volume     Float
+  offset     Float
+  muted      Boolean
+  trimStart  Float
+  trimEnd    Float
+  audioStart Float
+
+  @@index([jamId])
+}

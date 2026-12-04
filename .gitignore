@@ -6,3 +6,6 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+
+# Prisma client, rebuilt by `prisma generate`
+generated/
