@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import {
+  createJamRequestSchema,
+  createLayerRequestSchema,
+  jamSchema,
+  layerMixSchema,
+  loopSeconds,
+  loopTimingSchema,
+  mixProblem,
+} from "./jam";
+
+// 120 BPM, 4/4, 4 bars: the loop is 8 s.
+const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const MIX = { volume: 0.8, muted: false, offset: 0, trimStart: 0, trimEnd: 8, audioStart: 0 };
+
+describe("loopSeconds", () => {
+  it("works out the loop length from the tempo", () => {
+    expect(loopSeconds(TIMING)).toBe(8);
+  });
+});
+
+describe("loopTimingSchema", () => {
+  it("accepts a normal loop", () => {
+    expect(loopTimingSchema.parse(TIMING)).toEqual(TIMING);
+  });
+
+  it("rejects half bars and zero tempo", () => {
+    expect(loopTimingSchema.safeParse({ ...TIMING, bars: 2.5 }).success).toBe(false);
+    expect(loopTimingSchema.safeParse({ ...TIMING, bpm: 0 }).success).toBe(false);
+  });
+
+  it("rejects loops longer than 5 minutes", () => {
+    // 30 BPM, 16 beats a bar, 64 bars is over 34 minutes.
+    expect(loopTimingSchema.safeParse({ bpm: 30, beatsPerBar: 16, bars: 64 }).success).toBe(false);
+  });
+});
+
+describe("layerMixSchema", () => {
+  it("accepts a normal mix", () => {
+    expect(layerMixSchema.parse(MIX)).toEqual(MIX);
+  });
+
+  it("accepts an upload that starts with silence", () => {
+    expect(layerMixSchema.safeParse({ ...MIX, audioStart: -1.5 }).success).toBe(true);
+  });
+
+  it("rejects a trim that ends before it starts", () => {
+    expect(layerMixSchema.safeParse({ ...MIX, trimStart: 5, trimEnd: 3 }).success).toBe(false);
+  });
+
+  it("rejects a trim shorter than 50 ms", () => {
+    expect(layerMixSchema.safeParse({ ...MIX, trimStart: 1, trimEnd: 1.01 }).success).toBe(false);
+  });
+
+  it("rejects volume above full", () => {
+    expect(layerMixSchema.safeParse({ ...MIX, volume: 1.5 }).success).toBe(false);
+  });
+});
+
+describe("mixProblem", () => {
+  it("is fine when everything fits in the loop", () => {
+    expect(mixProblem(MIX, 8)).toBeNull();
+  });
+
+  it("catches an offset or trim past the end of the loop", () => {
+    expect(mixProblem({ ...MIX, offset: 8 }, 8)).not.toBeNull();
+    expect(mixProblem({ ...MIX, trimEnd: 9 }, 8)).not.toBeNull();
+  });
+});
+
+describe("request schemas", () => {
+  it("trims spaces from a jam title and rejects an empty one", () => {
+    expect(createJamRequestSchema.parse({ title: "  Sunday groove ", timing: TIMING }).title).toBe(
+      "Sunday groove",
+    );
+    expect(createJamRequestSchema.safeParse({ title: "   ", timing: TIMING }).success).toBe(false);
+  });
+
+  it("only allows takes and uploads", () => {
+    const layer = { name: "Bass", kind: "take", mix: MIX };
+    expect(createLayerRequestSchema.safeParse(layer).success).toBe(true);
+    expect(createLayerRequestSchema.safeParse({ ...layer, kind: "video" }).success).toBe(false);
+  });
+});
+
+describe("jamSchema", () => {
+  it("accepts a saved jam with a layer", () => {
+    const jamId = "6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11";
+    const jam = {
+      id: jamId,
+      title: "Sunday groove",
+      timing: TIMING,
+      createdAt: "2026-12-03T10:00:00.000Z",
+      layers: [
+        {
+          id: "0b7e4d0a-3c55-4f7e-8c1a-2d9e6f4a7b30",
+          jamId,
+          name: "Bass",
+          kind: "take",
+          mix: MIX,
+          createdAt: "2026-12-03T10:05:00.000Z",
+        },
+      ],
+    };
+    expect(jamSchema.parse(jam)).toEqual(jam);
+  });
+});
