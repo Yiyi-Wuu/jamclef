@@ -1,8 +1,8 @@
 // Routes for saving and loading jams.
 //
 //   POST /audio-uploads       a link for uploading one WAV file
-//   POST /jams                save a new jam
-//   POST /jams/:id/layers     add a layer to a jam
+//   POST /jams                save a new jam with all its layers, all or nothing
+//   POST /jams/:id/layers     add one layer to the end of a jam
 //   GET  /jams/:id            load a jam with all its layers
 //
 // Each route lists its schemas, so Fastify rejects bad requests with a 400
@@ -21,17 +21,22 @@ import {
 import type { Jam, Layer } from "@jamclef/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { RATE_LIMITS } from "../rateLimits";
 import type { AppDeps } from "../app";
 import type { Jam as JamRow, Layer as LayerRow } from "../generated/prisma/client";
 import type { AudioStore } from "../storage";
 
 const jamParamsSchema = z.object({ id: z.uuid() });
 
+/** Mix order. Layers with the same position are sorted oldest first. */
+const LAYER_ORDER = [{ position: "asc" as const }, { createdAt: "asc" as const }];
+
 export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
   return async (app) => {
     app.post(
       "/audio-uploads",
       {
+        config: { rateLimit: { max: RATE_LIMITS.uploadLinksPerMinute, timeWindow: "1 minute" } },
         schema: {
           body: audioUploadRequestSchema,
           response: { 201: audioUploadResponseSchema },
@@ -47,19 +52,41 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
     app.post(
       "/jams",
       {
+        config: { rateLimit: { max: RATE_LIMITS.savesPerMinute, timeWindow: "1 minute" } },
         schema: {
           body: createJamRequestSchema,
           response: { 201: jamSchema, 400: errorResponseSchema },
         },
       },
       async (request, reply) => {
-        const { title, timing, audioKey } = request.body;
+        const { title, timing, audioKey, layers } = request.body;
         if ((await audio.size(audioKey)) === null) {
           return reply.code(400).send({ error: "The loop's audio hasn't been uploaded." });
         }
+        for (const layer of layers) {
+          const problem = mixProblem(layer.mix, loopSeconds(timing));
+          if (problem) return reply.code(400).send({ error: `${layer.name}: ${problem}` });
+          if ((await audio.size(layer.audioKey)) === null) {
+            return reply.code(400).send({ error: `${layer.name}: audio hasn't been uploaded.` });
+          }
+        }
+        // A nested create saves the jam and its layers in one transaction.
         const row = await db.jam.create({
-          data: { title, ...timing, audioKey },
-          include: { layers: true },
+          data: {
+            title,
+            ...timing,
+            audioKey,
+            layers: {
+              create: layers.map(({ name, kind, audioKey, mix }, position) => ({
+                name,
+                kind,
+                audioKey,
+                position,
+                ...mix,
+              })),
+            },
+          },
+          include: { layers: { orderBy: LAYER_ORDER } },
         });
         return reply.code(201).send(await toJam(row, audio));
       },
@@ -87,8 +114,9 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
           return reply.code(400).send({ error: "The layer's audio hasn't been uploaded." });
         }
 
+        const position = await db.layer.count({ where: { jamId: jam.id } });
         const row = await db.layer.create({
-          data: { jamId: jam.id, name, kind, audioKey, ...mix },
+          data: { jamId: jam.id, name, kind, audioKey, position, ...mix },
         });
         return reply.code(201).send(await toLayer(row, audio));
       },
@@ -105,7 +133,7 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
       async (request, reply) => {
         const row = await db.jam.findUnique({
           where: { id: request.params.id },
-          include: { layers: { orderBy: { createdAt: "asc" } } },
+          include: { layers: { orderBy: LAYER_ORDER } },
         });
         if (!row) return reply.code(404).send({ error: "Jam not found." });
         return reply.send(await toJam(row, audio));

@@ -14,8 +14,7 @@ enum LayerKind {
   upload
 }
 
-// A jam: a loop with a title and a tempo.
-// Matches `createJamRequestSchema` in packages/shared/src/jam.ts.
+// A loop with a title and tempo. See packages/shared/src/jam.ts.
 model Jam {
   id          String   @id @default(uuid()) @db.Uuid()
   title       String
@@ -27,8 +26,7 @@ model Jam {
   audioKey    String
 }
 
-// A layer on top of a jam: a recorded take or an uploaded file, with its
-// mix settings. Matches `layerSchema` in packages/shared/src/jam.ts.
+// A take or upload on top of a jam, with its mix settings.
 model Layer {
   id         String    @id @default(uuid()) @db.Uuid()
   name       String
@@ -43,6 +41,8 @@ model Layer {
   trimEnd    Float
   audioStart Float
   audioKey   String
+  // Mix order. Layers saved together share a createdAt, so this keeps their order.
+  position   Int       @default(0)
 
   @@index([jamId])
 }

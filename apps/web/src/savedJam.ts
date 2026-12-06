@@ -1,12 +1,8 @@
 // Saving the mix to the API, and rebuilding a saved mix in the player.
-//
-// Each track's audio is saved untouched: the loop, each recorded take as one
-// loop, and each upload as the whole file. How it sits in the mix (volume,
-// mute, offset, trim, audioStart) is saved separately as numbers, so a
-// reopened jam can still be moved and trimmed.
+// Audio is saved untouched and the mix as numbers, so a reopened jam stays editable.
 import { loopSeconds, MAX_LAYER_NAME_LENGTH } from "@jamclef/shared";
 import type { Layer, LayerMix } from "@jamclef/shared";
-import { addLayer, createJam, uploadAudio } from "./api/jamApi";
+import { createJam, uploadAudio } from "./api/jamApi";
 import { createLayerBuffer } from "./audio/layerBuffer";
 import { wrapTime } from "./audio/layerOffset";
 import { loadAudio } from "./audio/loadAudio";
@@ -16,16 +12,13 @@ import type { LoopTiming } from "./audio/timing";
 import { mixToMono } from "./audio/uploadLayer";
 import { channelsOf, encodeWav } from "./audio/wav";
 
-/** How many tracks have been saved so far, out of how many. */
+/** How many tracks' audio has been uploaded so far, out of how many. */
 export interface SaveProgress {
   done: number;
   total: number;
 }
 
-/**
- * A track's mix settings, kept inside the jam's loop length. The player can
- * end a trim a hair past the loop through rounding, which the API would refuse.
- */
+/** A track's mix settings, clamped to the loop (rounding can overshoot it slightly). */
 export function mixOf(track: TrackInfo, loopLength: number): LayerMix {
   const trimEnd = Math.min(track.trimEnd, loopLength);
   return {
@@ -46,9 +39,26 @@ function audioOf(track: TrackInfo): Blob {
     : encodeWav(channelsOf(track.buffer), rate);
 }
 
+/** Uploads run this many at a time: faster than one by one, lighter than all at once. */
+const PARALLEL_UPLOADS = 3;
+
+/** Runs `task` on every item, at most `limit` at a time, keeping results in order. */
+async function mapWithLimit<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /**
- * Saves the loop and every layer as a new jam and returns its id. Tracks are
- * saved one at a time, in mix order, so the saved layers keep that order.
+ * Uploads all audio, then saves the jam and its layers in one request, so a
+ * failure never leaves a half-saved jam. Returns the new jam's id.
  */
 export async function saveJam(
   loop: { title: string; timing: LoopTiming },
@@ -62,31 +72,32 @@ export async function saveJam(
   const progress = { done: 0, total: 1 + layers.length };
   onProgress({ ...progress });
 
+  const [loopKey, ...layerKeys] = await mapWithLimit(
+    [loopTrack, ...layers],
+    PARALLEL_UPLOADS,
+    async (track) => {
+      const audioKey = await uploadAudio(audioOf(track));
+      progress.done += 1;
+      onProgress({ ...progress });
+      return audioKey;
+    },
+  );
+
   const jam = await createJam({
     title: loop.title,
     timing: loop.timing,
-    audioKey: await uploadAudio(audioOf(loopTrack)),
-  });
-  progress.done += 1;
-  onProgress({ ...progress });
-
-  for (const track of layers) {
-    await addLayer(jam.id, {
+    audioKey: loopKey ?? "",
+    layers: layers.map((track, i) => ({
       name: track.name.slice(0, MAX_LAYER_NAME_LENGTH),
       kind: track.fullAudio ? "upload" : "take",
       mix: mixOf(track, loopLength),
-      audioKey: await uploadAudio(audioOf(track)),
-    });
-    progress.done += 1;
-    onProgress({ ...progress });
-  }
+      audioKey: layerKeys[i] ?? "",
+    })),
+  });
   return jam.id;
 }
 
-/**
- * Downloads saved layers and adds them to the player with their mix settings.
- * Downloads run side by side; layers are added in their saved order.
- */
+/** Downloads saved layers in parallel and adds them to the player in order. */
 export async function restoreLayers(player: LoopPlayer, layers: Layer[]): Promise<void> {
   const context = player.audioContext;
   const decoded = await Promise.all(

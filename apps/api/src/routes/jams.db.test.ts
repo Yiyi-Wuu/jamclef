@@ -39,13 +39,18 @@ function postJam(body: object = {}) {
   return app.inject({
     method: "POST",
     url: "/jams",
-    payload: { title: "Sunday groove", timing: TIMING, audioKey: uploaded(), ...body },
+    payload: { title: "Sunday groove", timing: TIMING, audioKey: uploaded(), layers: [], ...body },
   });
 }
 
 async function savedJamId(): Promise<string> {
   const res = await postJam();
   return jamSchema.parse(res.json()).id;
+}
+
+/** A layer as the website sends it, with its audio already uploaded. */
+function newLayer(name: string, overrides: object = {}) {
+  return { name, kind: "take", mix: MIX, audioKey: uploaded(), ...overrides };
 }
 
 function postLayer(jamId: string, body: object = {}) {
@@ -94,6 +99,35 @@ describe("POST /jams", () => {
     expect(await db.jam.count()).toBe(1);
   });
 
+  it("saves its layers in the same request, in the order listed", async () => {
+    const res = await postJam({ layers: [newLayer("Bass"), newLayer("Drums"), newLayer("Keys")] });
+
+    expect(res.statusCode).toBe(201);
+    const jam = jamSchema.parse(res.json());
+    expect(jam.layers.map((layer) => layer.name)).toEqual(["Bass", "Drums", "Keys"]);
+    expect(jam.layers.every((layer) => layer.jamId === jam.id)).toBe(true);
+    expect(await db.layer.count()).toBe(3);
+  });
+
+  it("saves nothing when one layer's audio was never uploaded", async () => {
+    const missing = newLayer("Drums", { audioKey: `audio/${randomUUID()}.wav` });
+    const res = await postJam({ layers: [newLayer("Bass"), missing] });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toHaveProperty("error");
+    expect(await db.jam.count()).toBe(0);
+    expect(await db.layer.count()).toBe(0);
+  });
+
+  it("saves nothing when one layer doesn't fit in the loop", async () => {
+    const tooLong = newLayer("Drums", { mix: { ...MIX, trimEnd: 9 } });
+    const res = await postJam({ layers: [newLayer("Bass"), tooLong] });
+
+    expect(res.statusCode).toBe(400);
+    expect(await db.jam.count()).toBe(0);
+    expect(await db.layer.count()).toBe(0);
+  });
+
   it("refuses a jam whose audio was never uploaded", async () => {
     const res = await postJam({ audioKey: `audio/${randomUUID()}.wav` });
 
@@ -124,6 +158,17 @@ describe("POST /jams/:id/layers", () => {
     expect(await db.layer.count()).toBe(1);
   });
 
+  it("adds the layer after the jam's existing layers", async () => {
+    const saved = await postJam({ layers: [newLayer("Bass"), newLayer("Drums")] });
+    const jamId = jamSchema.parse(saved.json()).id;
+
+    expect((await postLayer(jamId, { name: "Keys" })).statusCode).toBe(201);
+
+    const res = await app.inject({ method: "GET", url: `/jams/${jamId}` });
+    const names = jamSchema.parse(res.json()).layers.map((layer) => layer.name);
+    expect(names).toEqual(["Bass", "Drums", "Keys"]);
+  });
+
   it("says when the jam doesn't exist", async () => {
     const res = await postLayer(randomUUID());
 
@@ -150,7 +195,20 @@ describe("POST /jams/:id/layers", () => {
 });
 
 describe("GET /jams/:id", () => {
-  it("returns the jam with its layers, oldest first", async () => {
+  it("returns the layers of a saved jam in their saved order", async () => {
+    const saved = await postJam({
+      layers: [newLayer("Keys"), newLayer("Bass"), newLayer("Drums")],
+    });
+    const jamId = jamSchema.parse(saved.json()).id;
+
+    const res = await app.inject({ method: "GET", url: `/jams/${jamId}` });
+
+    expect(res.statusCode).toBe(200);
+    const names = jamSchema.parse(res.json()).layers.map((layer) => layer.name);
+    expect(names).toEqual(["Keys", "Bass", "Drums"]);
+  });
+
+  it("puts layers in the same position oldest first", async () => {
     const jamId = await savedJamId();
     // Saved newest first, to check the route sorts them.
     for (const [name, createdAt] of [

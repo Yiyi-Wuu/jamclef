@@ -318,7 +318,11 @@ export function App({ loop }: { loop: LoopInfo }) {
             onClick={() => void saveAndShare()}
             disabled={!player || save.phase === "saving" || recordState.phase !== "idle"}
           >
-            {save.phase === "saving" ? `Saving ${save.done} of ${save.total}…` : "Save & share"}
+            {save.phase !== "saving"
+              ? "Save & share"
+              : save.done < save.total
+                ? `Uploading ${save.done} of ${save.total}…`
+                : "Saving…"}
           </button>
           <span className="player-status" role="status">
             {loadError

@@ -95,7 +95,7 @@ describe("mixOf", () => {
 });
 
 describe("saveJam", () => {
-  it("uploads the loop, saves the jam, then uploads and saves each layer in order", async () => {
+  it("uploads every track's audio, then saves the jam and its layers in one request", async () => {
     const requests = fakeNetwork();
     const tracks = [
       track({ id: LOOP_TRACK_ID, name: "Loop", buffer: fakeBuffer(2) }),
@@ -106,31 +106,30 @@ describe("saveJam", () => {
     const id = await saveJam(LOOP, tracks);
 
     expect(id).toBe(JAM_ID);
-    expect(requests.map((r) => `${r.method} ${r.url.split("?")[0]}`)).toEqual([
-      "POST /api/audio-uploads",
-      "PUT http://storage.test/audio/00000000-0000-4000-8000-000000000001.wav",
-      "POST /api/jams",
-      "POST /api/audio-uploads",
-      "PUT http://storage.test/audio/00000000-0000-4000-8000-000000000002.wav",
-      `POST /api/jams/${JAM_ID}/layers`,
-      "POST /api/audio-uploads",
-      "PUT http://storage.test/audio/00000000-0000-4000-8000-000000000003.wav",
-      `POST /api/jams/${JAM_ID}/layers`,
-    ]);
+    const saves = requests.filter((r) => r.url.startsWith("/api/jams"));
+    expect(saves.map((r) => `${r.method} ${r.url}`)).toEqual(["POST /api/jams"]);
+    expect(requests.at(-1)).toBe(saves[0]);
+    expect(requests.filter((r) => r.method === "PUT")).toHaveLength(3);
 
     // Upload sizes: the stereo loop, the mono take, and the upload's whole file.
     const sizes = requests
       .filter((r) => r.url === "/api/audio-uploads")
-      .map((r) => (r.body as { byteSize: number }).byteSize);
-    expect(sizes).toEqual([44 + 10 * 2 * 2, 44 + 10 * 2, 44 + 40 * 2]);
+      .map((r) => (r.body as { byteSize: number }).byteSize)
+      .sort((a, b) => a - b);
+    expect(sizes).toEqual([44 + 10 * 2, 44 + 10 * 2 * 2, 44 + 40 * 2].sort((a, b) => a - b));
 
-    expect(requests[2]?.body).toMatchObject({ title: "Sunday groove", timing: LOOP.timing });
-    expect(requests[5]?.body).toMatchObject({ name: "Bass", kind: "take", mix: { offset: 0.5 } });
-    expect(requests[8]?.body).toMatchObject({
-      name: "Song",
-      kind: "upload",
-      mix: { audioStart: 4 },
+    const body = saves[0]?.body as { audioKey: string; layers: { audioKey: string }[] };
+    expect(body).toMatchObject({
+      title: "Sunday groove",
+      timing: LOOP.timing,
+      layers: [
+        { name: "Bass", kind: "take", mix: { offset: 0.5 } },
+        { name: "Song", kind: "upload", mix: { audioStart: 4 } },
+      ],
     });
+    // Each track points at a different uploaded file.
+    const keys = [body.audioKey, ...body.layers.map((layer) => layer.audioKey)];
+    expect(new Set(keys).size).toBe(3);
   });
 
   it("reports progress after each track", async () => {

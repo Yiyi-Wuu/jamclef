@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Layer" ADD COLUMN     "position" INTEGER NOT NULL DEFAULT 0;

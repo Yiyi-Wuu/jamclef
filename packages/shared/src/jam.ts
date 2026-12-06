@@ -1,8 +1,5 @@
-// The shapes of a saved jam and its layers.
-//
-// A jam is a loop with a tempo. Layers are recordings or uploads that play on
-// top of it. These schemas only describe the small facts (timing, names, mix
-// settings). The audio itself lives in file storage, not here.
+// The shapes of a saved jam and its layers. Audio lives in file storage;
+// these only describe timing, names and mix settings.
 import { z } from "zod";
 
 /** Longest loop allowed, in seconds. Matches the longest upload the website accepts. */
@@ -11,6 +8,8 @@ export const MAX_LOOP_SECONDS = 5 * 60;
 export const MIN_TRIM_SECONDS = 0.05;
 export const MAX_TITLE_LENGTH = 100;
 export const MAX_LAYER_NAME_LENGTH = 100;
+/** Most layers one jam can be saved with. */
+export const MAX_LAYERS_PER_JAM = 30;
 
 /** Seconds that one pass of the loop lasts. */
 export function loopSeconds(timing: { bpm: number; beatsPerBar: number; bars: number }): number {
@@ -67,14 +66,6 @@ export const audioKeySchema = z
 const titleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 const layerNameSchema = z.string().trim().min(1).max(MAX_LAYER_NAME_LENGTH);
 
-/** What the website sends to save a new jam. */
-export const createJamRequestSchema = z.object({
-  title: titleSchema,
-  timing: loopTimingSchema,
-  audioKey: audioKeySchema,
-});
-export type CreateJamRequest = z.infer<typeof createJamRequestSchema>;
-
 /** What the website sends to add a layer to a jam. */
 export const createLayerRequestSchema = z.object({
   name: layerNameSchema,
@@ -83,6 +74,15 @@ export const createLayerRequestSchema = z.object({
   audioKey: audioKeySchema,
 });
 export type CreateLayerRequest = z.infer<typeof createLayerRequestSchema>;
+
+/** A new jam with all its layers, in mix order, saved all or nothing. */
+export const createJamRequestSchema = z.object({
+  title: titleSchema,
+  timing: loopTimingSchema,
+  audioKey: audioKeySchema,
+  layers: z.array(createLayerRequestSchema).max(MAX_LAYERS_PER_JAM),
+});
+export type CreateJamRequest = z.infer<typeof createJamRequestSchema>;
 
 /**
  * A saved layer, as the API returns it. `audioUrl` is a short-lived link for
@@ -110,11 +110,7 @@ export const jamSchema = z.object({
 });
 export type Jam = z.infer<typeof jamSchema>;
 
-/**
- * Checks the parts of a layer's mix that depend on its jam's loop length.
- * The schema above can't do this because a layer on its own doesn't know
- * how long the loop is. Returns a reason when something is out of range.
- */
+/** Checks a mix against its jam's loop length; returns the problem, if any. */
 export function mixProblem(mix: LayerMix, loopLength: number): string | null {
   if (mix.offset >= loopLength) return "offset must be shorter than the loop";
   if (mix.trimEnd > loopLength) return "trimEnd must be inside the loop";

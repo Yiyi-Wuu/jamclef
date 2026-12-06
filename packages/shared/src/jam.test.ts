@@ -80,11 +80,16 @@ describe("request schemas", () => {
         title: "  Sunday groove ",
         timing: TIMING,
         audioKey: AUDIO_KEY,
+        layers: [],
       }).title,
     ).toBe("Sunday groove");
     expect(
-      createJamRequestSchema.safeParse({ title: "   ", timing: TIMING, audioKey: AUDIO_KEY })
-        .success,
+      createJamRequestSchema.safeParse({
+        title: "   ",
+        timing: TIMING,
+        audioKey: AUDIO_KEY,
+        layers: [],
+      }).success,
     ).toBe(false);
   });
 
@@ -92,6 +97,14 @@ describe("request schemas", () => {
     const layer = { name: "Bass", kind: "take", mix: MIX, audioKey: AUDIO_KEY };
     expect(createLayerRequestSchema.safeParse(layer).success).toBe(true);
     expect(createLayerRequestSchema.safeParse({ ...layer, kind: "video" }).success).toBe(false);
+  });
+
+  it("limits how many layers a jam is saved with", () => {
+    const layer = { name: "Bass", kind: "take", mix: MIX, audioKey: AUDIO_KEY };
+    const jam = { title: "Sunday groove", timing: TIMING, audioKey: AUDIO_KEY };
+    const layers = (count: number) => Array.from({ length: count }, () => layer);
+    expect(createJamRequestSchema.safeParse({ ...jam, layers: layers(30) }).success).toBe(true);
+    expect(createJamRequestSchema.safeParse({ ...jam, layers: layers(31) }).success).toBe(false);
   });
 });
 

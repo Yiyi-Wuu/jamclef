@@ -1,10 +1,12 @@
 // Builds the API server without starting it.
 // Keeping "build" separate from "listen" lets tests call routes directly.
+import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
-import type { HealthResponse } from "@jamclef/shared";
+import type { ErrorResponse, HealthResponse } from "@jamclef/shared";
 import type { Db } from "./db";
 import type { AudioStore } from "./storage";
+import { RATE_LIMITS } from "./rateLimits";
 import { jamRoutes } from "./routes/jams";
 
 /** What the routes need from outside: the database and audio storage. */
@@ -16,13 +18,40 @@ export interface AppDeps {
 export function buildApp(deps: AppDeps) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
 
-  // Routes check requests, and the answers they send, against their Zod
-  // schemas. A request that doesn't match gets a 400 before the handler runs.
+  // Requests that don't match a route's Zod schema get a 400.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // Every failure is sent as { error }. Server errors are logged but sent
+  // without details, so internals don't leak.
+  app.setErrorHandler((error, request, reply) => {
+    // Most errors are Error objects, but some plugins throw plain objects.
+    const details = (typeof error === "object" && error !== null ? error : {}) as {
+      statusCode?: unknown;
+      message?: unknown;
+    };
+    const status = typeof details.statusCode === "number" ? details.statusCode : 500;
+    if (status >= 500) {
+      request.log.error(error);
+      return reply.code(500).send({ error: "Something went wrong" } satisfies ErrorResponse);
+    }
+    const message = typeof details.message === "string" ? details.message : "Request failed";
+    return reply.code(status).send({ error: message } satisfies ErrorResponse);
+  });
+
+  // Counts live in memory, which works for one server. Several servers would
+  // need a shared Redis store.
+  app.register(rateLimit, {
+    max: RATE_LIMITS.perMinute,
+    timeWindow: "1 minute",
+    errorResponseBuilder: (_request, context) => ({
+      statusCode: 429,
+      message: `Too many requests. Try again in ${context.after}.`,
+    }),
+  });
+
   // A tiny route that says the server is running. Deploy tools ping this.
-  app.get("/health", async (): Promise<HealthResponse> => {
+  app.get("/health", { config: { rateLimit: false } }, async (): Promise<HealthResponse> => {
     return { status: "ok" };
   });
 
