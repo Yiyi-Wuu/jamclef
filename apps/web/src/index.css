@@ -47,8 +47,16 @@ body {
   padding: 40px 16px;
 }
 
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
 .page-header h1 {
-  margin: 0 0 24px;
+  margin: 0;
   font-size: 20px;
   font-weight: 600;
 }
@@ -503,4 +511,72 @@ body {
 
 .share-box .track-button {
   padding: 8px 16px;
+}
+
+/* Sign-in, top right. */
+.account-menu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.account-photo {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.account-name {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .account-name {
+    display: none;
+  }
+}
+
+/* Login screen, for signed-out visitors on the home page. */
+.login {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.login-title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.login-lead {
+  margin: 0 0 24px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.login-button {
+  width: 100%;
+}
+
+.login-note {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }

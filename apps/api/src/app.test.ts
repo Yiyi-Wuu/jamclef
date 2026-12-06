@@ -1,14 +1,19 @@
 import { healthResponseSchema } from "@jamclef/shared";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app";
+import type { Auth } from "./auth";
 import type { Db } from "./db";
 import { RATE_LIMITS } from "./rateLimits";
 import { fakeAudioStore } from "./test/helpers";
 
+/** These routes don't touch the database or sign-in, so empty stand-ins are enough. */
+function fakeDeps() {
+  return { db: {} as Db, audio: fakeAudioStore().store, auth: {} as Auth };
+}
+
 describe("GET /health", () => {
   it("returns ok", async () => {
-    // This route doesn't touch the database, so an empty stand-in is enough.
-    const app = buildApp({ db: {} as Db, audio: fakeAudioStore().store });
+    const app = buildApp(fakeDeps());
     // inject() sends a fake request, so no real network port is needed.
     const res = await app.inject({ method: "GET", url: "/health" });
 
@@ -20,7 +25,7 @@ describe("GET /health", () => {
 
 describe("rate limits", () => {
   it("refuses upload links past the per-minute limit, with a readable error", async () => {
-    const app = buildApp({ db: {} as Db, audio: fakeAudioStore().store });
+    const app = buildApp(fakeDeps());
     const ask = () =>
       app.inject({ method: "POST", url: "/audio-uploads", payload: { byteSize: 100 } });
 
@@ -36,7 +41,7 @@ describe("rate limits", () => {
   });
 
   it("never limits the health check", async () => {
-    const app = buildApp({ db: {} as Db, audio: fakeAudioStore().store });
+    const app = buildApp(fakeDeps());
     for (let i = 0; i < RATE_LIMITS.perMinute + 1; i++) {
       expect((await app.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
     }
@@ -46,7 +51,7 @@ describe("rate limits", () => {
 
 describe("errors", () => {
   it("sends bad requests back as { error }", async () => {
-    const app = buildApp({ db: {} as Db, audio: fakeAudioStore().store });
+    const app = buildApp(fakeDeps());
     const res = await app.inject({ method: "POST", url: "/audio-uploads", payload: {} });
 
     expect(res.statusCode).toBe(400);

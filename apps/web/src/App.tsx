@@ -9,6 +9,7 @@ import { RecordingCancelledError, TakeRecorder } from "./audio/TakeRecorder";
 import { barSeconds } from "./audio/timing";
 import { decodeLayerFile, layerNameFromFile } from "./audio/uploadLayer";
 import { useLoopPosition } from "./audio/useLoopPosition";
+import { AccountMenu } from "./components/AccountMenu";
 import { Metronome } from "./components/Metronome";
 import { RecordPanel } from "./components/RecordPanel";
 import { TrackList } from "./components/TrackList";
@@ -278,6 +279,7 @@ export function App({ loop }: { loop: LoopInfo }) {
     <main className="page">
       <header className="page-header">
         <h1>JamClef</h1>
+        <AccountMenu unsavedWork={tracks.length > 1 && save.phase !== "saved"} />
       </header>
 
       <section className="player" aria-label="Loop player">

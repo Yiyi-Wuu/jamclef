@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildApp } from "./app";
+import { createAuth } from "./auth";
 import { createDb } from "./db";
 import { createStorage, s3AudioStore } from "./storage";
 
@@ -11,7 +12,8 @@ const envFile = join(import.meta.dirname, "../../../.env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const port = Number(process.env.PORT ?? 3000);
-const app = buildApp({ db: createDb(), audio: s3AudioStore(createStorage()) });
+const db = createDb();
+const app = buildApp({ db, audio: s3AudioStore(createStorage()), auth: createAuth(db) });
 
 try {
   await app.listen({ port, host: "0.0.0.0" });

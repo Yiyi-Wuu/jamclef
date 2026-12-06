@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getJam } from "./api/jamApi";
 import { App } from "./App";
+import { AccountMenu } from "./components/AccountMenu";
 import type { LoopInfo } from "./loops";
 
 type LoadState =
@@ -36,6 +37,7 @@ export function SharedJam({ jamId }: { jamId: string }) {
     <main className="page">
       <header className="page-header">
         <h1>JamClef</h1>
+        <AccountMenu />
       </header>
       <section className="player">
         <p className="player-status" role="status">

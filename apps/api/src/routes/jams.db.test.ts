@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { audioKeySchema, jamSchema, layerSchema } from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, testDb } from "../test/helpers";
+import { fakeAudioStore, resetDb, testAuth, testDb } from "../test/helpers";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
@@ -17,7 +17,7 @@ let app: ReturnType<typeof buildApp>;
 beforeEach(async () => {
   await resetDb(db);
   audio = fakeAudioStore();
-  app = buildApp({ db, audio: audio.store });
+  app = buildApp({ db, audio: audio.store, auth: testAuth(db) });
 });
 
 afterEach(async () => {

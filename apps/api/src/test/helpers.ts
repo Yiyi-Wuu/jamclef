@@ -1,5 +1,6 @@
 // Shared pieces for API tests.
 import { randomUUID } from "node:crypto";
+import { createAuth } from "../auth";
 import { createDb } from "../db";
 import type { Db } from "../db";
 import type { AudioStore } from "../storage";
@@ -11,7 +12,7 @@ export function testDb(): Db {
 
 /** Deletes every row, so each test starts from an empty database. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.$executeRaw`TRUNCATE "Layer", "Jam"`;
+  await db.$executeRaw`TRUNCATE "Layer", "Jam", "Session", "Account", "Verification", "User"`;
 }
 
 /**
@@ -27,4 +28,16 @@ export function fakeAudioStore() {
     size: async (key) => files.get(key) ?? null,
   };
   return { files, store };
+}
+
+export const TEST_SITE_URL = "http://localhost:5173";
+
+/** Sign-in set up with made-up Google credentials, for tests. */
+export function testAuth(db: Db) {
+  return createAuth(db, {
+    BETTER_AUTH_URL: TEST_SITE_URL,
+    BETTER_AUTH_SECRET: "test-only-secret-that-is-long-enough-to-use",
+    GOOGLE_CLIENT_ID: "test-client-id",
+    GOOGLE_CLIENT_SECRET: "test-client-secret",
+  });
 }

@@ -8,7 +8,8 @@
     "typecheck": "prisma generate && tsc --noEmit",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev && prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "postdb:migrate": "prisma generate",
     "db:studio": "prisma studio"
   },
   "dependencies": {
@@ -18,6 +19,7 @@
     "@jamclef/shared": "*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "better-auth": "^1.7.29",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0"
   },

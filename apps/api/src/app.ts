@@ -4,15 +4,18 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import type { ErrorResponse, HealthResponse } from "@jamclef/shared";
+import type { Auth } from "./auth";
 import type { Db } from "./db";
 import type { AudioStore } from "./storage";
 import { RATE_LIMITS } from "./rateLimits";
+import { authRoutes } from "./routes/auth";
 import { jamRoutes } from "./routes/jams";
 
-/** What the routes need from outside: the database and audio storage. */
+/** What the routes need from outside: the database, audio storage and sign-in. */
 export interface AppDeps {
   db: Db;
   audio: AudioStore;
+  auth: Auth;
 }
 
 export function buildApp(deps: AppDeps) {
@@ -55,6 +58,7 @@ export function buildApp(deps: AppDeps) {
     return { status: "ok" };
   });
 
+  app.register(authRoutes(deps.auth));
   app.register(jamRoutes(deps));
 
   return app;
