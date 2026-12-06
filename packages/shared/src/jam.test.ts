@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_AUDIO_BYTES,
+  audioUploadRequestSchema,
   createJamRequestSchema,
   createLayerRequestSchema,
   jamSchema,
@@ -103,5 +105,18 @@ describe("jamSchema", () => {
       ],
     };
     expect(jamSchema.parse(jam)).toEqual(jam);
+  });
+});
+
+describe("audioUploadRequestSchema", () => {
+  it("accepts a normal file size", () => {
+    expect(audioUploadRequestSchema.safeParse({ byteSize: 1_000_000 }).success).toBe(true);
+  });
+
+  it("rejects empty and oversized files", () => {
+    expect(audioUploadRequestSchema.safeParse({ byteSize: 0 }).success).toBe(false);
+    expect(audioUploadRequestSchema.safeParse({ byteSize: MAX_AUDIO_BYTES + 1 }).success).toBe(
+      false,
+    );
   });
 });

@@ -1,9 +1,4 @@
-// The database tables. Prisma turns this file into SQL migrations
-// (`npm run db:migrate -w @jamclef/api`) and into a typed client the API uses
-// to read and write rows (`npm run db:generate -w @jamclef/api`).
-//
-// Only small facts live here: timing, names and mix settings. Audio files
-// live in file storage.
+// Database tables. Audio files live in storage; rows hold their audioKey.
 
 generator client {
   provider = "prisma-client"
@@ -29,6 +24,7 @@ model Jam {
   bars        Int
   createdAt   DateTime @default(now())
   layers      Layer[]
+  audioKey    String
 }
 
 // A layer on top of a jam: a recorded take or an uploaded file, with its
@@ -46,6 +42,7 @@ model Layer {
   trimStart  Float
   trimEnd    Float
   audioStart Float
+  audioKey   String
 
   @@index([jamId])
 }

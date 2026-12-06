@@ -105,3 +105,25 @@ export function mixProblem(mix: LayerMix, loopLength: number): string | null {
   if (mix.trimEnd > loopLength) return "trimEnd must be inside the loop";
   return null;
 }
+
+/**
+ * Largest audio file the API hands out an upload link for, in bytes.
+ * Five minutes of mono 16-bit WAV at 48 kHz is about 29 MB.
+ */
+export const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
+
+/** What the website sends to get a link for uploading one WAV file. */
+export const audioUploadRequestSchema = z.object({
+  byteSize: z.int().min(1).max(MAX_AUDIO_BYTES),
+});
+export type AudioUploadRequest = z.infer<typeof audioUploadRequestSchema>;
+
+/**
+ * The API's answer: where the file will be stored (`audioKey`) and a
+ * short-lived link the browser sends the file to with an HTTP PUT.
+ */
+export const audioUploadResponseSchema = z.object({
+  audioKey: z.string(),
+  uploadUrl: z.url(),
+});
+export type AudioUploadResponse = z.infer<typeof audioUploadResponseSchema>;
