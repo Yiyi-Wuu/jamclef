@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_AUDIO_BYTES,
+  audioKeySchema,
   audioUploadRequestSchema,
   createJamRequestSchema,
   createLayerRequestSchema,
@@ -13,6 +14,8 @@ import {
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const AUDIO_KEY = "audio/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.wav";
+const AUDIO_URL = "http://localhost:8333/jamclef-audio/x.wav";
 const MIX = { volume: 0.8, muted: false, offset: 0, trimStart: 0, trimEnd: 8, audioStart: 0 };
 
 describe("loopSeconds", () => {
@@ -72,14 +75,21 @@ describe("mixProblem", () => {
 
 describe("request schemas", () => {
   it("trims spaces from a jam title and rejects an empty one", () => {
-    expect(createJamRequestSchema.parse({ title: "  Sunday groove ", timing: TIMING }).title).toBe(
-      "Sunday groove",
-    );
-    expect(createJamRequestSchema.safeParse({ title: "   ", timing: TIMING }).success).toBe(false);
+    expect(
+      createJamRequestSchema.parse({
+        title: "  Sunday groove ",
+        timing: TIMING,
+        audioKey: AUDIO_KEY,
+      }).title,
+    ).toBe("Sunday groove");
+    expect(
+      createJamRequestSchema.safeParse({ title: "   ", timing: TIMING, audioKey: AUDIO_KEY })
+        .success,
+    ).toBe(false);
   });
 
   it("only allows takes and uploads", () => {
-    const layer = { name: "Bass", kind: "take", mix: MIX };
+    const layer = { name: "Bass", kind: "take", mix: MIX, audioKey: AUDIO_KEY };
     expect(createLayerRequestSchema.safeParse(layer).success).toBe(true);
     expect(createLayerRequestSchema.safeParse({ ...layer, kind: "video" }).success).toBe(false);
   });
@@ -92,6 +102,7 @@ describe("jamSchema", () => {
       id: jamId,
       title: "Sunday groove",
       timing: TIMING,
+      audioUrl: AUDIO_URL,
       createdAt: "2026-12-03T10:00:00.000Z",
       layers: [
         {
@@ -100,6 +111,7 @@ describe("jamSchema", () => {
           name: "Bass",
           kind: "take",
           mix: MIX,
+          audioUrl: AUDIO_URL,
           createdAt: "2026-12-03T10:05:00.000Z",
         },
       ],
@@ -116,6 +128,19 @@ describe("audioUploadRequestSchema", () => {
   it("rejects empty and oversized files", () => {
     expect(audioUploadRequestSchema.safeParse({ byteSize: 0 }).success).toBe(false);
     expect(audioUploadRequestSchema.safeParse({ byteSize: MAX_AUDIO_BYTES + 1 }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("audioKeySchema", () => {
+  it("accepts keys the upload route hands out", () => {
+    expect(audioKeySchema.safeParse(AUDIO_KEY).success).toBe(true);
+  });
+
+  it("rejects paths to other files", () => {
+    expect(audioKeySchema.safeParse("audio/../secrets.wav").success).toBe(false);
+    expect(audioKeySchema.safeParse("other/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.wav").success).toBe(
       false,
     );
   });

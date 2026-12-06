@@ -1,8 +1,17 @@
 // Starts the API server on a port.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { buildApp } from "./app";
+import { createDb } from "./db";
+import { createStorage, s3AudioStore } from "./storage";
+
+// Settings (database and storage addresses) come from the repo's .env in
+// development. In production the host sets them instead.
+const envFile = join(import.meta.dirname, "../../../.env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const port = Number(process.env.PORT ?? 3000);
-const app = buildApp();
+const app = buildApp({ db: createDb(), audio: s3AudioStore(createStorage()) });
 
 try {
   await app.listen({ port, host: "0.0.0.0" });

@@ -12,7 +12,9 @@ import { useLoopPosition } from "./audio/useLoopPosition";
 import { Metronome } from "./components/Metronome";
 import { RecordPanel } from "./components/RecordPanel";
 import { TrackList } from "./components/TrackList";
-import { SAMPLE_LOOP } from "./loops";
+import { jamPath } from "./jamPath";
+import type { LoopInfo } from "./loops";
+import { restoreLayers, saveJam } from "./savedJam";
 
 /**
  * idle: no take. starting: opening the mic (the browser may be asking for
@@ -25,6 +27,12 @@ type RecordState =
 
 /** Count-in lengths offered next to the Record button, in bars. */
 const COUNT_IN_OPTIONS = [1, 2, 4];
+
+/** Saving the mix as a jam: in progress, or done with its share link. */
+type SaveState =
+  | { phase: "idle" }
+  | { phase: "saving"; done: number; total: number }
+  | { phase: "saved"; url: string };
 
 /** The result of the last take, shown until the next one starts. */
 type Notice = { kind: "success" | "info" | "error"; text: string };
@@ -42,8 +50,7 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function App() {
-  const loop = SAMPLE_LOOP;
+export function App({ loop }: { loop: LoopInfo }) {
   const { bpm, beatsPerBar, bars } = loop.timing;
 
   const [player, setPlayer] = useState<LoopPlayer | null>(null);
@@ -55,6 +62,8 @@ export function App() {
   const [countInBars, setCountInBars] = useState(1);
   const [metronome, setMetronome] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [save, setSave] = useState<SaveState>({ phase: "idle" });
+  const [copied, setCopied] = useState(false);
   const progress = useLoopPosition(player, loop.timing, playing);
 
   const recorderRef = useRef<TakeRecorder | null>(null);
@@ -62,13 +71,13 @@ export function App() {
   const uploadCountRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load the loop once when the page opens.
+  // Load the loop, and any saved layers, once when the page opens.
   useEffect(() => {
     const context = new AudioContext();
     let cancelled = false;
 
     loadAudio(context, loop.url)
-      .then((buffer) => {
+      .then(async (buffer) => {
         if (cancelled) return;
         const newPlayer = new LoopPlayer(context, buffer, loop.title);
 
@@ -81,6 +90,8 @@ export function App() {
         click.copyToChannel(clickSamples, 0);
         newPlayer.setClickBuffer(click);
 
+        await restoreLayers(newPlayer, loop.layers ?? []);
+        if (cancelled) return;
         setPlayer(newPlayer);
         setTracks(newPlayer.getTracks());
       })
@@ -95,7 +106,7 @@ export function App() {
       recorderRef.current = null;
       void context.close();
     };
-  }, [loop.url, loop.title, loop.timing]);
+  }, [loop]);
 
   async function togglePlay() {
     if (!player) return;
@@ -196,6 +207,29 @@ export function App() {
     }
   }
 
+  async function saveAndShare() {
+    if (!player) return;
+    setNotice(null);
+    setCopied(false);
+    setSave({ phase: "saving", done: 0, total: tracks.length });
+    try {
+      const id = await saveJam(loop, player.getTracks(), (progress) =>
+        setSave({ phase: "saving", ...progress }),
+      );
+      // Show the share link in the address bar too, without reloading.
+      window.history.replaceState(null, "", jamPath(id));
+      setSave({ phase: "saved", url: new URL(jamPath(id), window.location.origin).href });
+    } catch (err) {
+      setSave({ phase: "idle" });
+      setNotice({ kind: "error", text: `Couldn't save: ${errorMessage(err)}` });
+    }
+  }
+
+  async function copyShareLink(url: string) {
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+  }
+
   const getAudioTime = useCallback(() => player?.currentTime ?? 0, [player]);
 
   const getPlayhead = useCallback(() => {
@@ -278,6 +312,14 @@ export function App() {
           >
             Click
           </button>
+          <button
+            type="button"
+            className="toggle-button"
+            onClick={() => void saveAndShare()}
+            disabled={!player || save.phase === "saving" || recordState.phase !== "idle"}
+          >
+            {save.phase === "saving" ? `Saving ${save.done} of ${save.total}…` : "Save & share"}
+          </button>
           <span className="player-status" role="status">
             {loadError
               ? `Couldn't load the loop: ${loadError}`
@@ -288,6 +330,27 @@ export function App() {
                   : "Ready"}
           </span>
         </div>
+
+        {save.phase === "saved" && (
+          <div className="share-box">
+            <label className="share-label">
+              Share link
+              <input
+                className="share-link"
+                readOnly
+                value={save.url}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+            <button
+              type="button"
+              className="track-button"
+              onClick={() => void copyShareLink(save.url)}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="player" aria-label="Layers">

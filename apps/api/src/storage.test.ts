@@ -1,6 +1,12 @@
 import { HeadObjectCommand, NotFound, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
 import { describe, expect, it, vi } from "vitest";
-import { createStorage, createUploadUrl, getAudioSize, newAudioKey } from "./storage";
+import {
+  createDownloadUrl,
+  createStorage,
+  createUploadUrl,
+  getAudioSize,
+  newAudioKey,
+} from "./storage";
 import type { Storage } from "./storage";
 
 const ENV = {
@@ -55,6 +61,14 @@ describe("createUploadUrl", () => {
     const url = new URL(await createUploadUrl(storage, "audio/abc.wav", 1234));
     const names = [...url.searchParams.keys()].map((name) => name.toLowerCase());
     expect(names.filter((name) => name.includes("checksum"))).toEqual([]);
+  });
+});
+
+describe("createDownloadUrl", () => {
+  it("points at the file and expires after an hour", async () => {
+    const url = new URL(await createDownloadUrl(createStorage(ENV), "audio/abc.wav"));
+    expect(url.pathname).toBe("/jamclef-audio/audio/abc.wav");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("3600");
   });
 });
 

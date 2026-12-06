@@ -4,11 +4,19 @@
 // The API never carries audio itself. It hands the browser a short-lived,
 // signed upload link, the browser sends the file straight to storage, and the
 // API later checks that the file arrived before saving the layer.
-import { S3Client, PutObjectCommand, HeadObjectCommand, NotFound } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  NotFound,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /** How long an upload link works, in seconds. */
 export const UPLOAD_URL_SECONDS = 5 * 60;
+/** How long a download link works, in seconds: long enough to load a jam. */
+export const DOWNLOAD_URL_SECONDS = 60 * 60;
 
 export interface Storage {
   client: S3Client;
@@ -77,4 +85,31 @@ export async function getAudioSize(storage: Storage, key: string): Promise<numbe
     }
     throw error;
   }
+}
+
+/** A signed GET link for downloading the file at `key`. */
+export async function createDownloadUrl(storage: Storage, key: string): Promise<string> {
+  const command = new GetObjectCommand({ Bucket: storage.bucket, Key: key });
+  return getSignedUrl(storage.client, command, { expiresIn: DOWNLOAD_URL_SECONDS });
+}
+
+/**
+ * Everything the routes need from storage. Routes depend on this instead of
+ * on S3 directly, so tests can pass an in-memory version.
+ */
+export interface AudioStore {
+  newKey(): string;
+  uploadUrl(key: string, byteSize: number): Promise<string>;
+  downloadUrl(key: string): Promise<string>;
+  /** Size in bytes of the file at `key`, or null if there's none. */
+  size(key: string): Promise<number | null>;
+}
+
+export function s3AudioStore(storage: Storage): AudioStore {
+  return {
+    newKey: newAudioKey,
+    uploadUrl: (key, byteSize) => createUploadUrl(storage, key, byteSize),
+    downloadUrl: (key) => createDownloadUrl(storage, key),
+    size: (key) => getAudioSize(storage, key),
+  };
 }

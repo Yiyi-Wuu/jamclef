@@ -56,6 +56,14 @@ export type LayerMix = z.infer<typeof layerMixSchema>;
 export const layerKindSchema = z.enum(["take", "upload"]);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
+/**
+ * Where an audio file is stored, as handed out by the API's upload route.
+ * The exact format stops a request from pointing at any other file.
+ */
+export const audioKeySchema = z
+  .string()
+  .regex(/^audio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.wav$/);
+
 const titleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 const layerNameSchema = z.string().trim().min(1).max(MAX_LAYER_NAME_LENGTH);
 
@@ -63,6 +71,7 @@ const layerNameSchema = z.string().trim().min(1).max(MAX_LAYER_NAME_LENGTH);
 export const createJamRequestSchema = z.object({
   title: titleSchema,
   timing: loopTimingSchema,
+  audioKey: audioKeySchema,
 });
 export type CreateJamRequest = z.infer<typeof createJamRequestSchema>;
 
@@ -71,16 +80,21 @@ export const createLayerRequestSchema = z.object({
   name: layerNameSchema,
   kind: layerKindSchema,
   mix: layerMixSchema,
+  audioKey: audioKeySchema,
 });
 export type CreateLayerRequest = z.infer<typeof createLayerRequestSchema>;
 
-/** A saved layer, as the API returns it. */
+/**
+ * A saved layer, as the API returns it. `audioUrl` is a short-lived link for
+ * downloading its audio.
+ */
 export const layerSchema = z.object({
   id: z.uuid(),
   jamId: z.uuid(),
   name: layerNameSchema,
   kind: layerKindSchema,
   mix: layerMixSchema,
+  audioUrl: z.url(),
   createdAt: z.iso.datetime(),
 });
 export type Layer = z.infer<typeof layerSchema>;
@@ -90,6 +104,7 @@ export const jamSchema = z.object({
   id: z.uuid(),
   title: titleSchema,
   timing: loopTimingSchema,
+  audioUrl: z.url(),
   layers: z.array(layerSchema),
   createdAt: z.iso.datetime(),
 });
@@ -123,7 +138,13 @@ export type AudioUploadRequest = z.infer<typeof audioUploadRequestSchema>;
  * short-lived link the browser sends the file to with an HTTP PUT.
  */
 export const audioUploadResponseSchema = z.object({
-  audioKey: z.string(),
+  audioKey: audioKeySchema,
   uploadUrl: z.url(),
 });
 export type AudioUploadResponse = z.infer<typeof audioUploadResponseSchema>;
+
+/** The API's answer when a request can't be done. */
+export const errorResponseSchema = z.object({
+  error: z.string(),
+});
+export type ErrorResponse = z.infer<typeof errorResponseSchema>;

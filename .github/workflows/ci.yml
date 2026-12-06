@@ -10,6 +10,24 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A throwaway Postgres for `npm run test:db`. It starts empty and is
+    # deleted when the run ends, so its password isn't a real secret.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: jamclef
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: jamclef_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jamclef -d jamclef_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://jamclef:ci_only_password@localhost:5432/jamclef_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,3 +39,4 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:db

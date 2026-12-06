@@ -17,9 +17,12 @@
     "@jamclef/shared": "*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "fastify": "^5.12.8"
+    "fastify": "^5.12.8",
+    "fastify-type-provider-zod": "^7.0.0"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "prisma": "^7.10.1",
     "tsx": "^4.23.15"
   }
