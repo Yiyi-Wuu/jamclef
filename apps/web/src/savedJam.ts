@@ -2,7 +2,7 @@
 // Audio is saved untouched and the mix as numbers, so a reopened jam stays editable.
 import { loopSeconds, MAX_LAYER_NAME_LENGTH } from "@jamclef/shared";
 import type { Layer, LayerMix } from "@jamclef/shared";
-import { createJam, uploadAudio } from "./api/jamApi";
+import { addLayer, createJam, uploadAudio } from "./api/jamApi";
 import { createLayerBuffer } from "./audio/layerBuffer";
 import { wrapTime } from "./audio/layerOffset";
 import { loadAudio } from "./audio/loadAudio";
@@ -97,6 +97,49 @@ export async function saveJam(
   return jam.id;
 }
 
+/**
+ * Adds tracks to a jam that's already saved, as new layers after its
+ * existing ones. Layers from anyone but the owner wait for the owner's
+ * approval. Each layer is its own request, so if one fails the ones before
+ * it stay saved. Returns the saved layers in the same order as `tracks`.
+ */
+export async function addLayers(
+  jamId: string,
+  timing: LoopTiming,
+  tracks: TrackInfo[],
+  onProgress: (progress: SaveProgress) => void = () => {},
+): Promise<Layer[]> {
+  const loopLength = loopSeconds(timing);
+  const progress = { done: 0, total: tracks.length };
+  onProgress({ ...progress });
+
+  const keys = await mapWithLimit(tracks, PARALLEL_UPLOADS, async (track) => {
+    const audioKey = await uploadAudio(audioOf(track));
+    progress.done += 1;
+    onProgress({ ...progress });
+    return audioKey;
+  });
+
+  // One at a time, so the layers keep their order in the mix.
+  const saved: Layer[] = [];
+  for (const [i, track] of tracks.entries()) {
+    saved.push(
+      await addLayer(jamId, {
+        name: track.name.slice(0, MAX_LAYER_NAME_LENGTH),
+        kind: track.fullAudio ? "upload" : "take",
+        mix: mixOf(track, loopLength),
+        audioKey: keys[i] ?? "",
+      }),
+    );
+  }
+  return saved;
+}
+
+/** The player's id for a layer loaded from the API. */
+export function savedTrackId(layerId: string): string {
+  return `saved-${layerId}`;
+}
+
 /** Downloads saved layers in parallel and adds them to the player in order. */
 export async function restoreLayers(player: LoopPlayer, layers: Layer[]): Promise<void> {
   const context = player.audioContext;
@@ -106,7 +149,7 @@ export async function restoreLayers(player: LoopPlayer, layers: Layer[]): Promis
 
   layers.forEach((layer, i) => {
     const samples = decoded[i] ?? new Float32Array(0);
-    const id = `saved-${layer.id}`;
+    const id = savedTrackId(layer.id);
     const buffer = createLayerBuffer(context, samples, 0, player.loopFrames);
     if (layer.kind === "upload") {
       player.addLayer(id, layer.name, buffer, samples);

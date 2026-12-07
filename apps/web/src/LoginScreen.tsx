@@ -43,7 +43,10 @@ export function LoginScreen() {
             {error}
           </p>
         )}
-        <p className="login-note">Opening a shared jam's link doesn't need an account.</p>
+        <p className="login-note">
+          Opening a shared jam's link doesn't need an account. You can also{" "}
+          <a href="/explore">explore public jams</a>.
+        </p>
       </section>
     </main>
   );

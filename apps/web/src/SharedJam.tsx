@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getJam } from "./api/jamApi";
 import { App } from "./App";
-import { AccountMenu } from "./components/AccountMenu";
+import { TopBar } from "./components/TopBar";
 import type { LoopInfo } from "./loops";
 
 type LoadState =
@@ -19,7 +19,16 @@ export function SharedJam({ jamId }: { jamId: string }) {
         if (cancelled) return;
         setState({
           phase: "ready",
-          loop: { title: jam.title, url: jam.audioUrl, timing: jam.timing, layers: jam.layers },
+          loop: {
+            title: jam.title,
+            url: jam.audioUrl,
+            timing: jam.timing,
+            jamId: jam.id,
+            ownerId: jam.owner.id,
+            isPublic: jam.isPublic,
+            isHidden: jam.isHidden,
+            layers: jam.layers,
+          },
         });
       })
       .catch((err: unknown) => {
@@ -35,15 +44,12 @@ export function SharedJam({ jamId }: { jamId: string }) {
 
   return (
     <main className="page">
-      <header className="page-header">
-        <h1>JamClef</h1>
-        <AccountMenu />
-      </header>
+      <TopBar />
       <section className="player">
         <p className="player-status" role="status">
           {state.phase === "loading" ? "Loading jam…" : `Couldn't open this jam: ${state.message}`}
         </p>
-        {state.phase === "error" && <a href="/">Start a new jam</a>}
+        {state.phase === "error" && <a href="/">Back to your jams</a>}
       </section>
     </main>
   );

@@ -14,26 +14,46 @@ enum LayerKind {
   upload
 }
 
+// A layer added by someone other than the jam's owner waits as pending until
+// the owner approves or declines it.
+enum LayerStatus {
+  pending
+  approved
+  declined
+}
+
 // A loop with a title and tempo. See packages/shared/src/jam.ts.
 model Jam {
-  id          String   @id @default(uuid()) @db.Uuid()
+  id          String    @id @default(uuid()) @db.Uuid()
   title       String
   bpm         Float
   beatsPerBar Int
   bars        Int
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
   layers      Layer[]
   audioKey    String
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // Listed on the Explore page. Otherwise only people with the link find it.
+  isPublic    Boolean   @default(false)
+  // Set when a moderator hides the jam. Only its owner and moderators see it then.
+  hiddenAt    DateTime?
+  reports     Report[]
+
+  // Lists someone's jams newest first without sorting them on every request.
+  @@index([ownerId, createdAt(sort: Desc)])
+  // The Explore page: public jams newest first.
+  @@index([isPublic, createdAt(sort: Desc)])
 }
 
 // A take or upload on top of a jam, with its mix settings.
 model Layer {
-  id         String    @id @default(uuid()) @db.Uuid()
+  id         String      @id @default(uuid()) @db.Uuid()
   name       String
   kind       LayerKind
-  createdAt  DateTime  @default(now())
-  jamId      String    @db.Uuid
-  jam        Jam       @relation(fields: [jamId], references: [id], onDelete: Cascade)
+  createdAt  DateTime    @default(now())
+  jamId      String      @db.Uuid
+  jam        Jam         @relation(fields: [jamId], references: [id], onDelete: Cascade)
   volume     Float
   offset     Float
   muted      Boolean
@@ -42,9 +62,43 @@ model Layer {
   audioStart Float
   audioKey   String
   // Mix order. Layers saved together share a createdAt, so this keeps their order.
-  position   Int       @default(0)
+  position   Int         @default(0)
+  authorId   String
+  author     User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  status     LayerStatus @default(pending)
 
   @@index([jamId])
+  @@index([authorId])
+}
+
+enum ReportReason {
+  spam
+  offensive
+  copyright
+  other
+}
+
+// open: waiting for a moderator. dismissed: nothing wrong. actioned: the jam was hidden.
+enum ReportStatus {
+  open
+  dismissed
+  actioned
+}
+
+// Someone flagging a jam for moderators. One report per person per jam.
+model Report {
+  id         String       @id @default(uuid()) @db.Uuid()
+  jamId      String       @db.Uuid
+  jam        Jam          @relation(fields: [jamId], references: [id], onDelete: Cascade)
+  reporterId String
+  reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     ReportReason
+  details    String?
+  status     ReportStatus @default(open)
+  createdAt  DateTime     @default(now())
+
+  @@unique([jamId, reporterId])
+  @@index([status, createdAt])
 }
 
 // Login tables, in the shape Better Auth expects.
@@ -59,6 +113,12 @@ model User {
   updatedAt     DateTime
   sessions      Session[]
   accounts      Account[]
+  jams          Jam[]
+  layers        Layer[]
+  reports       Report[]
+  // Moderators review reports and can hide jams. Set by hand with
+  // `npm run admin:grant -w apps/api -- <email>`.
+  isAdmin       Boolean   @default(false)
 }
 
 // One signed-in browser. Signing out deletes the row.

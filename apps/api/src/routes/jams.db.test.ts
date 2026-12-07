@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { audioKeySchema, jamSchema, layerSchema } from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, testAuth, testDb } from "../test/helpers";
+import { fakeAudioStore, resetDb, signedInUser, testAuth, testDb } from "../test/helpers";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
@@ -13,11 +13,17 @@ const MIX = { volume: 0.8, muted: false, offset: 0, trimStart: 0, trimEnd: 8, au
 const db = testDb();
 let audio: ReturnType<typeof fakeAudioStore>;
 let app: ReturnType<typeof buildApp>;
+/** Signed in as the person who saves the jams in these tests. */
+let owner: Awaited<ReturnType<typeof signedInUser>>;
+/** Signed in as someone else, who adds layers to the owner's jams. */
+let guest: Awaited<ReturnType<typeof signedInUser>>;
 
 beforeEach(async () => {
   await resetDb(db);
   audio = fakeAudioStore();
   app = buildApp({ db, audio: audio.store, auth: testAuth(db) });
+  owner = await signedInUser(db, "Ada");
+  guest = await signedInUser(db, "Ben");
 });
 
 afterEach(async () => {
@@ -35,10 +41,11 @@ function uploaded(byteSize = 1000): string {
   return key;
 }
 
-function postJam(body: object = {}) {
+function postJam(body: object = {}, cookie = owner.cookie) {
   return app.inject({
     method: "POST",
     url: "/jams",
+    headers: { cookie },
     payload: { title: "Sunday groove", timing: TIMING, audioKey: uploaded(), layers: [], ...body },
   });
 }
@@ -48,15 +55,36 @@ async function savedJamId(): Promise<string> {
   return jamSchema.parse(res.json()).id;
 }
 
+function getJam(jamId: string, cookie?: string) {
+  return app.inject({ method: "GET", url: `/jams/${jamId}`, headers: cookie ? { cookie } : {} });
+}
+
+function review(jamId: string, layerId: string, status: string, cookie = owner.cookie) {
+  return app.inject({
+    method: "PATCH",
+    url: `/jams/${jamId}/layers/${layerId}`,
+    headers: { cookie },
+    payload: { status },
+  });
+}
+
+/** A layer the guest added to a new jam of the owner's, waiting for review. */
+async function pendingLayer() {
+  const jamId = await savedJamId();
+  const res = await postLayer(jamId, { name: "Guest bass" }, guest.cookie);
+  return { jamId, layer: layerSchema.parse(res.json()) };
+}
+
 /** A layer as the website sends it, with its audio already uploaded. */
 function newLayer(name: string, overrides: object = {}) {
   return { name, kind: "take", mix: MIX, audioKey: uploaded(), ...overrides };
 }
 
-function postLayer(jamId: string, body: object = {}) {
+function postLayer(jamId: string, body: object = {}, cookie = owner.cookie) {
   return app.inject({
     method: "POST",
     url: `/jams/${jamId}/layers`,
+    headers: { cookie },
     payload: { name: "Bass", kind: "take", mix: MIX, audioKey: uploaded(), ...body },
   });
 }
@@ -66,6 +94,7 @@ describe("POST /audio-uploads", () => {
     const res = await app.inject({
       method: "POST",
       url: "/audio-uploads",
+      headers: { cookie: owner.cookie },
       payload: { byteSize: 1234 },
     });
 
@@ -79,9 +108,20 @@ describe("POST /audio-uploads", () => {
     const res = await app.inject({
       method: "POST",
       url: "/audio-uploads",
+      headers: { cookie: owner.cookie },
       payload: { byteSize: 1_000_000_000 },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it("needs a signed-in user", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/audio-uploads",
+      payload: { byteSize: 1234 },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: "Sign in first." });
   });
 });
 
@@ -96,7 +136,16 @@ describe("POST /jams", () => {
     expect(jam.timing).toEqual(TIMING);
     expect(jam.layers).toEqual([]);
     expect(jam.audioUrl).toBe(`http://storage.test/${audioKey}`);
+    expect(jam.owner).toEqual(owner.user);
+    // Only people with the link find a new jam, until the owner lists it.
+    expect(jam.isPublic).toBe(false);
     expect(await db.jam.count()).toBe(1);
+  });
+
+  it("needs a signed-in user", async () => {
+    const res = await postJam({}, "");
+    expect(res.statusCode).toBe(401);
+    expect(await db.jam.count()).toBe(0);
   });
 
   it("saves its layers in the same request, in the order listed", async () => {
@@ -106,6 +155,9 @@ describe("POST /jams", () => {
     const jam = jamSchema.parse(res.json());
     expect(jam.layers.map((layer) => layer.name)).toEqual(["Bass", "Drums", "Keys"]);
     expect(jam.layers.every((layer) => layer.jamId === jam.id)).toBe(true);
+    // The owner's own layers skip review.
+    expect(jam.layers.every((layer) => layer.status === "approved")).toBe(true);
+    expect(jam.layers.every((layer) => layer.author.id === owner.user.id)).toBe(true);
     expect(await db.layer.count()).toBe(3);
   });
 
@@ -155,7 +207,21 @@ describe("POST /jams/:id/layers", () => {
     expect(layer.kind).toBe("take");
     expect(layer.mix).toEqual(MIX);
     expect(layer.audioUrl).toBe(`http://storage.test/${audioKey}`);
+    expect(layer.status).toBe("approved");
     expect(await db.layer.count()).toBe(1);
+  });
+
+  it("holds a layer from someone else for the owner to review", async () => {
+    const { layer } = await pendingLayer();
+    expect(layer.status).toBe("pending");
+    expect(layer.author).toEqual(guest.user);
+  });
+
+  it("needs a signed-in user", async () => {
+    const jamId = await savedJamId();
+    const res = await postLayer(jamId, {}, "");
+    expect(res.statusCode).toBe(401);
+    expect(await db.layer.count()).toBe(0);
   });
 
   it("adds the layer after the jam's existing layers", async () => {
@@ -164,7 +230,7 @@ describe("POST /jams/:id/layers", () => {
 
     expect((await postLayer(jamId, { name: "Keys" })).statusCode).toBe(201);
 
-    const res = await app.inject({ method: "GET", url: `/jams/${jamId}` });
+    const res = await getJam(jamId);
     const names = jamSchema.parse(res.json()).layers.map((layer) => layer.name);
     expect(names).toEqual(["Bass", "Drums", "Keys"]);
   });
@@ -201,7 +267,7 @@ describe("GET /jams/:id", () => {
     });
     const jamId = jamSchema.parse(saved.json()).id;
 
-    const res = await app.inject({ method: "GET", url: `/jams/${jamId}` });
+    const res = await getJam(jamId);
 
     expect(res.statusCode).toBe(200);
     const names = jamSchema.parse(res.json()).layers.map((layer) => layer.name);
@@ -216,11 +282,20 @@ describe("GET /jams/:id", () => {
       ["Bass", "2026-12-03T10:01:00.000Z"],
     ] as const) {
       await db.layer.create({
-        data: { jamId, name, kind: "take", audioKey: uploaded(), createdAt, ...MIX },
+        data: {
+          jamId,
+          name,
+          kind: "take",
+          audioKey: uploaded(),
+          createdAt,
+          authorId: owner.user.id,
+          status: "approved",
+          ...MIX,
+        },
       });
     }
 
-    const res = await app.inject({ method: "GET", url: `/jams/${jamId}` });
+    const res = await getJam(jamId);
 
     expect(res.statusCode).toBe(200);
     const jam = jamSchema.parse(res.json());
@@ -238,5 +313,123 @@ describe("GET /jams/:id", () => {
   it("refuses an id that isn't a UUID", async () => {
     const res = await app.inject({ method: "GET", url: "/jams/not-an-id" });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("who sees which layers", () => {
+  async function namesSeenBy(jamId: string, cookie?: string) {
+    const res = await getJam(jamId, cookie);
+    return jamSchema.parse(res.json()).layers.map((layer) => `${layer.name} (${layer.status})`);
+  }
+
+  it("shows pending layers to the owner and their author, but not to others", async () => {
+    const { jamId } = await pendingLayer();
+    const stranger = await signedInUser(db, "Cy");
+
+    expect(await namesSeenBy(jamId, owner.cookie)).toEqual(["Guest bass (pending)"]);
+    expect(await namesSeenBy(jamId, guest.cookie)).toEqual(["Guest bass (pending)"]);
+    expect(await namesSeenBy(jamId, stranger.cookie)).toEqual([]);
+    expect(await namesSeenBy(jamId)).toEqual([]);
+  });
+
+  it("shows approved layers to everyone", async () => {
+    const { jamId, layer } = await pendingLayer();
+    await review(jamId, layer.id, "approved");
+
+    expect(await namesSeenBy(jamId)).toEqual(["Guest bass (approved)"]);
+  });
+
+  it("shows a declined layer only to its author", async () => {
+    const { jamId, layer } = await pendingLayer();
+    await review(jamId, layer.id, "declined");
+
+    expect(await namesSeenBy(jamId, guest.cookie)).toEqual(["Guest bass (declined)"]);
+    expect(await namesSeenBy(jamId, owner.cookie)).toEqual([]);
+    expect(await namesSeenBy(jamId)).toEqual([]);
+  });
+});
+
+describe("PATCH /jams/:id/layers/:layerId", () => {
+  it("lets the owner approve a layer", async () => {
+    const { jamId, layer } = await pendingLayer();
+    const res = await review(jamId, layer.id, "approved");
+
+    expect(res.statusCode).toBe(200);
+    expect(layerSchema.parse(res.json()).status).toBe("approved");
+  });
+
+  it("lets the owner decline a layer", async () => {
+    const { jamId, layer } = await pendingLayer();
+    const res = await review(jamId, layer.id, "declined");
+
+    expect(res.statusCode).toBe(200);
+    expect(layerSchema.parse(res.json()).status).toBe("declined");
+  });
+
+  it("refuses anyone but the owner, including the layer's author", async () => {
+    const { jamId, layer } = await pendingLayer();
+    const res = await review(jamId, layer.id, "approved", guest.cookie);
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toHaveProperty("error");
+    expect((await db.layer.findUniqueOrThrow({ where: { id: layer.id } })).status).toBe("pending");
+  });
+
+  it("needs a signed-in user", async () => {
+    const { jamId, layer } = await pendingLayer();
+    const res = await review(jamId, layer.id, "approved", "");
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("says when the layer isn't in that jam", async () => {
+    const { layer } = await pendingLayer();
+    const otherJam = await savedJamId();
+    const res = await review(otherJam, layer.id, "approved");
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("only accepts approved or declined", async () => {
+    const { jamId, layer } = await pendingLayer();
+    const res = await review(jamId, layer.id, "pending");
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("PATCH /jams/:id", () => {
+  function setPublic(jamId: string, isPublic: boolean, cookie = owner.cookie) {
+    return app.inject({
+      method: "PATCH",
+      url: `/jams/${jamId}`,
+      headers: { cookie },
+      payload: { isPublic },
+    });
+  }
+
+  it("lets the owner list the jam on Explore and take it off again", async () => {
+    const jamId = await savedJamId();
+
+    const listed = await setPublic(jamId, true);
+    expect(listed.statusCode).toBe(200);
+    expect(jamSchema.parse(listed.json()).isPublic).toBe(true);
+
+    const unlisted = await setPublic(jamId, false);
+    expect(jamSchema.parse(unlisted.json()).isPublic).toBe(false);
+  });
+
+  it("refuses anyone but the owner", async () => {
+    const jamId = await savedJamId();
+    const res = await setPublic(jamId, true, guest.cookie);
+
+    expect(res.statusCode).toBe(403);
+    expect((await db.jam.findUniqueOrThrow({ where: { id: jamId } })).isPublic).toBe(false);
+  });
+
+  it("needs a signed-in user", async () => {
+    const jamId = await savedJamId();
+    expect((await setPublic(jamId, true, "")).statusCode).toBe(401);
+  });
+
+  it("says when the jam doesn't exist", async () => {
+    expect((await setPublic(randomUUID(), true)).statusCode).toBe(404);
   });
 });

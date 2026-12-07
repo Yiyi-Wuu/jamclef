@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LOOP_TRACK_ID } from "./audio/LoopPlayer";
 import type { TrackInfo } from "./audio/LoopPlayer";
-import { mixOf, saveJam } from "./savedJam";
+import { addLayers, mixOf, saveJam } from "./savedJam";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
 const LOOP = { title: "Sunday groove", timing: { bpm: 120, beatsPerBar: 4, bars: 4 } };
@@ -57,16 +57,20 @@ function fakeNetwork() {
       }
       if (method === "PUT") return new Response(null, { status: 200 });
       const now = "2026-12-05T10:00:00.000Z";
+      const me = { id: "user-1", name: "Ada" };
       if (url === "/api/jams") {
-        return reply(
-          { id: JAM_ID, ...body, audioUrl: "http://storage.test/a", layers: [], createdAt: now },
-          201,
-        );
+        const jam = {
+          id: JAM_ID,
+          ...body,
+          owner: me,
+          isPublic: false,
+          isHidden: false,
+          audioUrl: "http://storage.test/a",
+        };
+        return reply({ ...jam, layers: [], createdAt: now }, 201);
       }
-      return reply(
-        { id: JAM_ID, jamId: JAM_ID, ...body, audioUrl: "http://storage.test/b", createdAt: now },
-        201,
-      );
+      const layer = { id: JAM_ID, jamId: JAM_ID, ...body, audioUrl: "http://storage.test/b" };
+      return reply({ ...layer, status: "approved", author: me, createdAt: now }, 201);
     }),
   );
   return requests;
@@ -149,5 +153,20 @@ describe("saveJam", () => {
       vi.fn(async () => new Response(JSON.stringify({ error: "Jam not found." }), { status: 404 })),
     );
     await expect(saveJam(LOOP, [track({ id: LOOP_TRACK_ID })])).rejects.toThrow("Jam not found.");
+  });
+});
+
+describe("addLayers", () => {
+  it("uploads the new tracks and adds them to the saved jam in order", async () => {
+    const requests = fakeNetwork();
+    const layers = await addLayers(JAM_ID, LOOP.timing, [
+      track({ id: "take-1", name: "Bass" }),
+      track({ id: "take-2", name: "Drums" }),
+    ]);
+
+    expect(requests.filter((r) => r.method === "PUT")).toHaveLength(2);
+    const adds = requests.filter((r) => r.url === `/api/jams/${JAM_ID}/layers`);
+    expect(adds.map((r) => (r.body as { name: string }).name)).toEqual(["Bass", "Drums"]);
+    expect(layers.map((layer) => layer.name)).toEqual(["Bass", "Drums"]);
   });
 });

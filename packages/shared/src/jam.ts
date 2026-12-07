@@ -85,6 +85,37 @@ export const createJamRequestSchema = z.object({
 export type CreateJamRequest = z.infer<typeof createJamRequestSchema>;
 
 /**
+ * pending: added by someone other than the jam's owner, waiting for the owner.
+ * approved: part of the mix everyone hears. declined: turned down by the owner.
+ */
+export const layerStatusSchema = z.enum(["pending", "approved", "declined"]);
+export type LayerStatus = z.infer<typeof layerStatusSchema>;
+
+export const MAX_DISPLAY_NAME_LENGTH = 50;
+
+/**
+ * What the Settings page sends to change the signed-in user's profile.
+ * Only the display name can change; the name must already be trimmed.
+ */
+export const updateProfileSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1, "Enter a name")
+      .max(MAX_DISPLAY_NAME_LENGTH, `Use at most ${MAX_DISPLAY_NAME_LENGTH} characters`)
+      .refine((name) => name === name.trim(), "Remove spaces at the start and end"),
+  })
+  .strict();
+export type UpdateProfile = z.infer<typeof updateProfileSchema>;
+
+/** A signed-in user, as shown next to the jams and layers they made. */
+export const personSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+export type Person = z.infer<typeof personSchema>;
+
+/**
  * A saved layer, as the API returns it. `audioUrl` is a short-lived link for
  * downloading its audio.
  */
@@ -95,20 +126,91 @@ export const layerSchema = z.object({
   kind: layerKindSchema,
   mix: layerMixSchema,
   audioUrl: z.url(),
+  status: layerStatusSchema,
+  author: personSchema,
   createdAt: z.iso.datetime(),
 });
 export type Layer = z.infer<typeof layerSchema>;
 
-/** A saved jam with all its layers, as the API returns it. */
+/**
+ * A saved jam, as the API returns it. `layers` holds only what the viewer may
+ * see: approved layers for everyone, pending ones for the owner, and the
+ * viewer's own layers whatever their status.
+ */
 export const jamSchema = z.object({
   id: z.uuid(),
   title: titleSchema,
+  owner: personSchema,
+  /** Listed on the Explore page. Otherwise only people with the link find it. */
+  isPublic: z.boolean(),
+  /** Hidden by a moderator. Then only its owner and moderators can open it. */
+  isHidden: z.boolean(),
   timing: loopTimingSchema,
   audioUrl: z.url(),
   layers: z.array(layerSchema),
   createdAt: z.iso.datetime(),
 });
 export type Jam = z.infer<typeof jamSchema>;
+
+/** Most jams the list route returns in one page. */
+export const JAM_PAGE_SIZE = 20;
+
+/** `cursor` is the `nextCursor` of the page before, to fetch the next one. */
+export const pageQuerySchema = z.object({
+  cursor: z.uuid().optional(),
+});
+
+/**
+ * Which of the viewer's lists to fetch: `owner` for jams they started,
+ * `contributor` for other people's jams they've added layers to.
+ */
+export const jamListQuerySchema = pageQuerySchema.extend({
+  role: z.enum(["owner", "contributor"]),
+});
+export type JamListQuery = z.infer<typeof jamListQuerySchema>;
+
+/** Which jams a list shows: the viewer's two lists, or everyone's public jams. */
+export type JamListKind = JamListQuery["role"] | "public";
+
+/**
+ * One row in a list of jams. The counts depend on the list:
+ * - owner: approvedLayers and pendingLayers count everyone's layers; the
+ *   pending ones are waiting for the viewer.
+ * - contributor: all three count only the viewer's own layers.
+ * - public: only approvedLayers, which everyone can hear.
+ */
+export const jamSummarySchema = z.object({
+  id: z.uuid(),
+  title: titleSchema,
+  owner: personSchema,
+  timing: loopTimingSchema,
+  isPublic: z.boolean(),
+  isHidden: z.boolean(),
+  approvedLayers: z.int().min(0),
+  pendingLayers: z.int().min(0),
+  declinedLayers: z.int().min(0),
+  createdAt: z.iso.datetime(),
+});
+export type JamSummary = z.infer<typeof jamSummarySchema>;
+
+/** A page of jams, newest first. `nextCursor` is null on the last page. */
+export const jamListSchema = z.object({
+  jams: z.array(jamSummarySchema),
+  nextCursor: z.uuid().nullable(),
+});
+export type JamList = z.infer<typeof jamListSchema>;
+
+/** What the jam's owner sends to list or unlist a jam on the Explore page. */
+export const updateJamRequestSchema = z.object({
+  isPublic: z.boolean(),
+});
+export type UpdateJamRequest = z.infer<typeof updateJamRequestSchema>;
+
+/** What the jam's owner sends to approve or decline a layer. */
+export const reviewLayerRequestSchema = z.object({
+  status: z.enum(["approved", "declined"]),
+});
+export type ReviewLayerRequest = z.infer<typeof reviewLayerRequestSchema>;
 
 /** Checks a mix against its jam's loop length; returns the problem, if any. */
 export function mixProblem(mix: LayerMix, loopLength: number): string | null {
@@ -144,3 +246,57 @@ export const errorResponseSchema = z.object({
   error: z.string(),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
+
+/** The signed-in user, with what they're allowed to do. */
+export const meSchema = personSchema.extend({
+  isAdmin: z.boolean(),
+});
+export type Me = z.infer<typeof meSchema>;
+
+export const MAX_REPORT_DETAILS_LENGTH = 500;
+
+export const reportReasonSchema = z.enum(["spam", "offensive", "copyright", "other"]);
+export type ReportReason = z.infer<typeof reportReasonSchema>;
+
+/** What someone sends to flag a jam for moderators. */
+export const createReportRequestSchema = z.object({
+  reason: reportReasonSchema,
+  details: z.string().trim().max(MAX_REPORT_DETAILS_LENGTH).optional(),
+});
+export type CreateReportRequest = z.infer<typeof createReportRequestSchema>;
+
+/** One report, as moderators see it. */
+export const reportSchema = z.object({
+  id: z.uuid(),
+  reason: reportReasonSchema,
+  details: z.string().nullable(),
+  reporter: personSchema,
+  createdAt: z.iso.datetime(),
+});
+export type Report = z.infer<typeof reportSchema>;
+
+/** A jam with open reports, for the moderation page. */
+export const reportedJamSchema = z.object({
+  id: z.uuid(),
+  title: titleSchema,
+  owner: personSchema,
+  isPublic: z.boolean(),
+  isHidden: z.boolean(),
+  reports: z.array(reportSchema),
+});
+export type ReportedJam = z.infer<typeof reportedJamSchema>;
+
+export const reportedJamListSchema = z.object({
+  jams: z.array(reportedJamSchema),
+});
+export type ReportedJamList = z.infer<typeof reportedJamListSchema>;
+
+/**
+ * What a moderator does with a reported jam. hide: take it down and close
+ * its reports. dismiss: close the reports and leave it up. unhide: put a
+ * hidden jam back.
+ */
+export const moderateJamRequestSchema = z.object({
+  action: z.enum(["hide", "dismiss", "unhide"]),
+});
+export type ModerateJamRequest = z.infer<typeof moderateJamRequestSchema>;

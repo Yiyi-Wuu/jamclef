@@ -1,5 +1,8 @@
 // Shared pieces for API tests.
 import { randomUUID } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { testUtils } from "better-auth/plugins";
 import { createAuth } from "../auth";
 import { createDb } from "../db";
 import type { Db } from "../db";
@@ -12,7 +15,7 @@ export function testDb(): Db {
 
 /** Deletes every row, so each test starts from an empty database. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.$executeRaw`TRUNCATE "Layer", "Jam", "Session", "Account", "Verification", "User"`;
+  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "Session", "Account", "Verification", "User"`;
 }
 
 /**
@@ -32,12 +35,32 @@ export function fakeAudioStore() {
 
 export const TEST_SITE_URL = "http://localhost:5173";
 
+const TEST_SECRET = "test-only-secret-that-is-long-enough-to-use";
+
 /** Sign-in set up with made-up Google credentials, for tests. */
 export function testAuth(db: Db) {
   return createAuth(db, {
     BETTER_AUTH_URL: TEST_SITE_URL,
-    BETTER_AUTH_SECRET: "test-only-secret-that-is-long-enough-to-use",
+    BETTER_AUTH_SECRET: TEST_SECRET,
     GOOGLE_CLIENT_ID: "test-client-id",
     GOOGLE_CLIENT_SECRET: "test-client-secret",
   });
+}
+
+/**
+ * Adds a user and signs them in without Google. Returns the user and the
+ * cookie header that proves the sign-in, signed with the same secret as
+ * testAuth so the app accepts it.
+ */
+export async function signedInUser(db: Db, name: string) {
+  const helper = betterAuth({
+    database: prismaAdapter(db, { provider: "postgresql" }),
+    secret: TEST_SECRET,
+    baseURL: TEST_SITE_URL,
+    plugins: [testUtils()],
+  });
+  const { test } = await helper.$context;
+  const user = await test.saveUser(test.createUser({ name }));
+  const { headers } = await test.login({ userId: user.id });
+  return { user: { id: user.id, name: user.name }, cookie: headers.get("cookie") ?? "" };
 }

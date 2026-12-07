@@ -6,9 +6,15 @@ import type { Db } from "./db";
 import { RATE_LIMITS } from "./rateLimits";
 import { fakeAudioStore } from "./test/helpers";
 
-/** These routes don't touch the database or sign-in, so empty stand-ins are enough. */
+/**
+ * These routes don't touch the database, so an empty stand-in is enough.
+ * Sign-in always answers with the same user.
+ */
 function fakeDeps() {
-  return { db: {} as Db, audio: fakeAudioStore().store, auth: {} as Auth };
+  const auth = {
+    api: { getSession: async () => ({ user: { id: "user-1", name: "Ada" } }) },
+  } as unknown as Auth;
+  return { db: {} as Db, audio: fakeAudioStore().store, auth };
 }
 
 describe("GET /health", () => {

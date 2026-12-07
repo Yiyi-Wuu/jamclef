@@ -2,7 +2,12 @@
 // linked Google accounts in Postgres (the User, Session, Account and
 // Verification tables) and sets the login cookie.
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { fromNodeHeaders } from "better-auth/node";
+import { updateProfileSchema } from "@jamclef/shared";
+import type { Person } from "@jamclef/shared";
+import type { FastifyRequest } from "fastify";
 import type { Db } from "./db";
 
 export function createAuth(db: Db, env: NodeJS.ProcessEnv = process.env) {
@@ -22,6 +27,19 @@ export function createAuth(db: Db, env: NodeJS.ProcessEnv = process.env) {
     // Better Auth skips this check while tests run; keeping it on means the
     // tests cover it too. It blocks sign-ins that would send people to another site.
     advanced: { disableOriginCheck: false },
+    hooks: {
+      // Better Auth's own "update user" route accepts any fields. This keeps
+      // it to a sensible display name, so the photo link can't be changed.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/update-user") return;
+        const check = updateProfileSchema.safeParse(ctx.body);
+        if (!check.success) {
+          throw new APIError("BAD_REQUEST", {
+            message: check.error.issues[0]?.message ?? "Invalid profile",
+          });
+        }
+      }),
+    },
     socialProviders: {
       google: {
         clientId: need("GOOGLE_CLIENT_ID"),
@@ -32,3 +50,32 @@ export function createAuth(db: Db, env: NodeJS.ProcessEnv = process.env) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** The signed-in user who sent this request, or null when nobody is signed in. */
+export async function viewerOf(auth: Auth, request: FastifyRequest): Promise<Person | null> {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  return session ? { id: session.user.id, name: session.user.name } : null;
+}
+
+/** Like viewerOf, but answers 401 when nobody is signed in. */
+export async function requireViewer(auth: Auth, request: FastifyRequest): Promise<Person> {
+  const viewer = await viewerOf(auth, request);
+  if (!viewer) throw Object.assign(new Error("Sign in first."), { statusCode: 401 });
+  return viewer;
+}
+
+/** Whether this user is a moderator. */
+export async function isAdmin(db: Db, viewer: Person | null): Promise<boolean> {
+  if (!viewer) return false;
+  const user = await db.user.findUnique({ where: { id: viewer.id }, select: { isAdmin: true } });
+  return user?.isAdmin ?? false;
+}
+
+/** Like requireViewer, but also answers 403 unless the user is a moderator. */
+export async function requireAdmin(auth: Auth, db: Db, request: FastifyRequest): Promise<Person> {
+  const viewer = await requireViewer(auth, request);
+  if (!(await isAdmin(db, viewer))) {
+    throw Object.assign(new Error("Only moderators can do that."), { statusCode: 403 });
+  }
+  return viewer;
+}

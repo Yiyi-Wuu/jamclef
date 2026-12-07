@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import type { Layer } from "@jamclef/shared";
+import { authClient } from "./api/authClient";
+import { reviewLayer, updateJam } from "./api/jamApi";
 import { makeClickSamples } from "./audio/click";
 import { wrapTime } from "./audio/layerOffset";
 import { loadAudio } from "./audio/loadAudio";
@@ -9,13 +12,15 @@ import { RecordingCancelledError, TakeRecorder } from "./audio/TakeRecorder";
 import { barSeconds } from "./audio/timing";
 import { decodeLayerFile, layerNameFromFile } from "./audio/uploadLayer";
 import { useLoopPosition } from "./audio/useLoopPosition";
-import { AccountMenu } from "./components/AccountMenu";
+import { TopBar } from "./components/TopBar";
 import { Metronome } from "./components/Metronome";
 import { RecordPanel } from "./components/RecordPanel";
+import { ReportJam } from "./components/ReportJam";
 import { TrackList } from "./components/TrackList";
+import type { TrackReview } from "./components/TrackList";
 import { jamPath } from "./jamPath";
 import type { LoopInfo } from "./loops";
-import { restoreLayers, saveJam } from "./savedJam";
+import { addLayers, restoreLayers, savedTrackId, saveJam } from "./savedJam";
 
 /**
  * idle: no take. starting: opening the mic (the browser may be asking for
@@ -29,11 +34,23 @@ type RecordState =
 /** Count-in lengths offered next to the Record button, in bars. */
 const COUNT_IN_OPTIONS = [1, 2, 4];
 
-/** Saving the mix as a jam: in progress, or done with its share link. */
-type SaveState =
-  | { phase: "idle" }
-  | { phase: "saving"; done: number; total: number }
-  | { phase: "saved"; url: string };
+/** Saving the mix, or new layers, to the API. */
+type SaveState = { phase: "idle" } | { phase: "saving"; done: number; total: number };
+
+/** A saved layer's review status, plus its id for approving or declining it. */
+type Review = TrackReview & { layerId: string };
+
+/** The review entry for a saved layer that isn't approved, by its track id. */
+function reviewEntries(layers: Layer[], trackIds: string[]): Record<string, Review> {
+  const entries: Record<string, Review> = {};
+  layers.forEach((layer, i) => {
+    const trackId = trackIds[i];
+    if (layer.status !== "approved" && trackId) {
+      entries[trackId] = { status: layer.status, author: layer.author.name, layerId: layer.id };
+    }
+  });
+  return entries;
+}
 
 /** The result of the last take, shown until the next one starts. */
 type Notice = { kind: "success" | "info" | "error"; text: string };
@@ -65,6 +82,21 @@ export function App({ loop }: { loop: LoopInfo }) {
   const [uploading, setUploading] = useState(false);
   const [save, setSave] = useState<SaveState>({ phase: "idle" });
   const [copied, setCopied] = useState(false);
+  const { data: session } = authClient.useSession();
+  // Set once the mix has been saved, either earlier (a share link) or on this page.
+  const [jamId, setJamId] = useState<string | null>(loop.jamId ?? null);
+  // Tracks already stored on the server. Only the others are sent when saving.
+  const [savedIds, setSavedIds] = useState<Set<string>>(
+    () => new Set([LOOP_TRACK_ID, ...(loop.layers ?? []).map((layer) => savedTrackId(layer.id))]),
+  );
+  const [isPublic, setIsPublic] = useState(loop.isPublic ?? false);
+  const [reviews, setReviews] = useState<Record<string, Review>>(() => {
+    const layers = loop.layers ?? [];
+    return reviewEntries(
+      layers,
+      layers.map((layer) => savedTrackId(layer.id)),
+    );
+  });
   const progress = useLoopPosition(player, loop.timing, playing);
 
   const recorderRef = useRef<TakeRecorder | null>(null);
@@ -208,28 +240,109 @@ export function App({ loop }: { loop: LoopInfo }) {
     }
   }
 
-  async function saveAndShare() {
+  // A jam started on this page belongs to whoever is signed in.
+  const ownerId = loop.ownerId ?? session?.user.id;
+  const isOwner = session !== null && session !== undefined && session.user.id === ownerId;
+  const unsaved = tracks.filter((track) => !savedIds.has(track.id));
+  const shareUrl = jamId ? new URL(jamPath(jamId), window.location.origin).href : null;
+
+  /** Saves a new jam, or adds the new layers to the jam that's already saved. */
+  async function saveToServer() {
     if (!player) return;
     setNotice(null);
     setCopied(false);
-    setSave({ phase: "saving", done: 0, total: tracks.length });
+    const onProgress = (progress: { done: number; total: number }) =>
+      setSave({ phase: "saving", ...progress });
     try {
-      const id = await saveJam(loop, player.getTracks(), (progress) =>
-        setSave({ phase: "saving", ...progress }),
-      );
-      // Show the share link in the address bar too, without reloading.
-      window.history.replaceState(null, "", jamPath(id));
-      setSave({ phase: "saved", url: new URL(jamPath(id), window.location.origin).href });
+      if (!jamId) {
+        const all = player.getTracks();
+        onProgress({ done: 0, total: all.length });
+        const id = await saveJam(loop, all, onProgress);
+        // Show the share link in the address bar too, without reloading.
+        window.history.replaceState(null, "", jamPath(id));
+        setJamId(id);
+        setSavedIds(new Set(all.map((track) => track.id)));
+        return;
+      }
+      const newTracks = unsaved;
+      const layers = await addLayers(jamId, loop.timing, newTracks, onProgress);
+      setSavedIds((ids) => new Set([...ids, ...newTracks.map((track) => track.id)]));
+      setReviews((current) => ({
+        ...current,
+        ...reviewEntries(
+          layers,
+          newTracks.map((track) => track.id),
+        ),
+      }));
+      const count = layers.length === 1 ? "1 layer" : `${layers.length} layers`;
+      setNotice({
+        kind: "success",
+        text: isOwner
+          ? `Added ${count} to the jam.`
+          : `Sent ${count} to the owner. They join the mix once the owner approves them.`,
+      });
     } catch (err) {
-      setSave({ phase: "idle" });
       setNotice({ kind: "error", text: `Couldn't save: ${errorMessage(err)}` });
+    } finally {
+      setSave({ phase: "idle" });
     }
   }
+
+  /** The owner approves or declines a layer. A declined layer leaves the mix. */
+  async function reviewTrack(trackId: string, status: "approved" | "declined") {
+    const entry = reviews[trackId];
+    if (!player || !jamId || !entry) return;
+    setNotice(null);
+    try {
+      await reviewLayer(jamId, entry.layerId, status);
+      if (status === "declined") {
+        player.removeLayer(trackId);
+        setTracks(player.getTracks());
+      }
+      setReviews(({ [trackId]: _done, ...rest }) => rest);
+      setNotice({
+        kind: "success",
+        text: status === "approved" ? "Layer approved. Everyone hears it now." : "Layer declined.",
+      });
+    } catch (err) {
+      setNotice({ kind: "error", text: `Couldn't save that: ${errorMessage(err)}` });
+    }
+  }
+
+  /** The owner lists or unlists the jam on the Explore page. */
+  async function changePublic(next: boolean) {
+    if (!jamId) return;
+    setNotice(null);
+    setIsPublic(next);
+    try {
+      await updateJam(jamId, { isPublic: next });
+    } catch (err) {
+      setIsPublic(!next);
+      setNotice({ kind: "error", text: `Couldn't change that: ${errorMessage(err)}` });
+    }
+  }
+
+  const saveLabel = !jamId
+    ? "Save & share"
+    : !session
+      ? "Sign in to add layers"
+      : isOwner
+        ? "Add to jam"
+        : "Send to owner";
 
   async function copyShareLink(url: string) {
     await navigator.clipboard.writeText(url);
     setCopied(true);
   }
+
+  // Closing or leaving the page asks first while there are unsaved layers.
+  const hasUnsaved = unsaved.length > 0;
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsaved]);
 
   const getAudioTime = useCallback(() => player?.currentTime ?? 0, [player]);
 
@@ -277,15 +390,17 @@ export function App({ loop }: { loop: LoopInfo }) {
 
   return (
     <main className="page">
-      <header className="page-header">
-        <h1>JamClef</h1>
-        <AccountMenu unsavedWork={tracks.length > 1 && save.phase !== "saved"} />
-      </header>
+      <TopBar unsavedWork={hasUnsaved} />
 
       <section className="player" aria-label="Loop player">
         <div>
           <h2 className="loop-title">{loop.title}</h2>
           <p className="loop-meta">{`${bpm} BPM · ${beatsPerBar}/4 · ${bars} bars`}</p>
+          {loop.isHidden && (
+            <p className="player-status notice is-error">
+              A moderator hid this jam. It's off Explore and its link doesn't work for others.
+            </p>
+          )}
         </div>
 
         <Metronome beatsPerBar={beatsPerBar} activeBeat={progress?.position.beat ?? null} />
@@ -317,11 +432,16 @@ export function App({ loop }: { loop: LoopInfo }) {
           <button
             type="button"
             className="toggle-button"
-            onClick={() => void saveAndShare()}
-            disabled={!player || save.phase === "saving" || recordState.phase !== "idle"}
+            onClick={() => void saveToServer()}
+            disabled={
+              !player ||
+              save.phase === "saving" ||
+              recordState.phase !== "idle" ||
+              (jamId !== null && (!session || unsaved.length === 0))
+            }
           >
             {save.phase !== "saving"
-              ? "Save & share"
+              ? saveLabel
               : save.done < save.total
                 ? `Uploading ${save.done} of ${save.total}…`
                 : "Saving…"}
@@ -337,26 +457,37 @@ export function App({ loop }: { loop: LoopInfo }) {
           </span>
         </div>
 
-        {save.phase === "saved" && (
+        {shareUrl && (
           <div className="share-box">
             <label className="share-label">
               Share link
               <input
                 className="share-link"
                 readOnly
-                value={save.url}
+                value={shareUrl}
                 onFocus={(event) => event.currentTarget.select()}
               />
             </label>
             <button
               type="button"
               className="track-button"
-              onClick={() => void copyShareLink(save.url)}
+              onClick={() => void copyShareLink(shareUrl)}
             >
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
         )}
+        {shareUrl && isOwner && (
+          <label className="public-toggle">
+            <input
+              type="checkbox"
+              checked={isPublic}
+              onChange={(event) => void changePublic(event.target.checked)}
+            />
+            Show on Explore, so anyone can find it. Otherwise only people with the link can.
+          </label>
+        )}
+        {loop.jamId && session && !isOwner && <ReportJam jamId={loop.jamId} />}
       </section>
 
       <section className="player" aria-label="Layers">
@@ -445,6 +576,8 @@ export function App({ loop }: { loop: LoopInfo }) {
               onTrimChange={changeTrim}
               onAudioStartChange={changeAudioStart}
               onDelete={deleteLayer}
+              reviews={reviews}
+              {...(isOwner ? { onReview: (id, status) => void reviewTrack(id, status) } : {})}
             />
             {tracks.length > 1 && (
               <p className="player-status">

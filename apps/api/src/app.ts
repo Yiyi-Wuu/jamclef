@@ -9,7 +9,9 @@ import type { Db } from "./db";
 import type { AudioStore } from "./storage";
 import { RATE_LIMITS } from "./rateLimits";
 import { authRoutes } from "./routes/auth";
+import { jamListRoutes } from "./routes/jamList";
 import { jamRoutes } from "./routes/jams";
+import { moderationRoutes } from "./routes/moderation";
 
 /** What the routes need from outside: the database, audio storage and sign-in. */
 export interface AppDeps {
@@ -60,6 +62,8 @@ export function buildApp(deps: AppDeps) {
 
   app.register(authRoutes(deps.auth));
   app.register(jamRoutes(deps));
+  app.register(jamListRoutes(deps));
+  app.register(moderationRoutes(deps));
 
   return app;
 }

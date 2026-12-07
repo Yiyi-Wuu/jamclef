@@ -10,7 +10,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "postdb:migrate": "prisma generate",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "admin:grant": "tsx scripts/grantAdmin.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",

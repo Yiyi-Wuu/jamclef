@@ -1,10 +1,17 @@
 // Routes for saving and loading jams.
 //
-//   POST /audio-uploads       a link for uploading one WAV file
-//   POST /jams                save a new jam with all its layers, all or nothing
-//   POST /jams/:id/layers     add one layer to the end of a jam
-//   GET  /jams/:id            load a jam with all its layers
+//   POST  /audio-uploads                  a link for uploading one WAV file
+//   POST  /jams                           save a new jam with all its layers, all or nothing
+//   POST  /jams/:id/layers                add one layer to the end of a jam
+//   PATCH /jams/:id                       the owner lists or unlists the jam on Explore
+//   PATCH /jams/:id/layers/:layerId       the owner approves or declines a layer
+//   GET   /jams/:id                       load a jam with the layers the viewer may see
+//   POST  /jams/:id/reports               flag a jam for moderators
 //
+// A jam hidden by a moderator acts as if it doesn't exist (404), except for
+// its owner and moderators.
+//
+// Saving needs a signed-in user; loading doesn't, so share links work for anyone.
 // Each route lists its schemas, so Fastify rejects bad requests with a 400
 // before the handler runs. Handlers send `{ error }` for other problems.
 import {
@@ -12,26 +19,51 @@ import {
   audioUploadResponseSchema,
   createJamRequestSchema,
   createLayerRequestSchema,
+  createReportRequestSchema,
   errorResponseSchema,
   jamSchema,
   layerSchema,
   loopSeconds,
   mixProblem,
+  reviewLayerRequestSchema,
+  updateJamRequestSchema,
 } from "@jamclef/shared";
-import type { Jam, Layer } from "@jamclef/shared";
+import type { Jam, Layer, Person } from "@jamclef/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { isAdmin, requireViewer, viewerOf } from "../auth";
 import { RATE_LIMITS } from "../rateLimits";
 import type { AppDeps } from "../app";
-import type { Jam as JamRow, Layer as LayerRow } from "../generated/prisma/client";
+import type { Jam as JamRow, Layer as LayerRow, Prisma } from "../generated/prisma/client";
 import type { AudioStore } from "../storage";
 
 const jamParamsSchema = z.object({ id: z.uuid() });
+const layerParamsSchema = z.object({ id: z.uuid(), layerId: z.uuid() });
+
+const SAVE_LIMIT = { rateLimit: { max: RATE_LIMITS.savesPerMinute, timeWindow: "1 minute" } };
 
 /** Mix order. Layers with the same position are sorted oldest first. */
 const LAYER_ORDER = [{ position: "asc" as const }, { createdAt: "asc" as const }];
 
-export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
+/** The name and id of whoever made a jam or layer. */
+const PERSON = { select: { id: true, name: true } };
+
+/**
+ * Which layers someone may see: approved layers for everyone, pending ones
+ * for the jam's owner, and their own layers whatever their status.
+ */
+function visibleTo(viewerId: string | null): Prisma.LayerWhereInput {
+  if (!viewerId) return { status: "approved" };
+  return {
+    OR: [
+      { status: "approved" },
+      { status: "pending", jam: { ownerId: viewerId } },
+      { authorId: viewerId },
+    ],
+  };
+}
+
+export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
   return async (app) => {
     app.post(
       "/audio-uploads",
@@ -39,10 +71,11 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
         config: { rateLimit: { max: RATE_LIMITS.uploadLinksPerMinute, timeWindow: "1 minute" } },
         schema: {
           body: audioUploadRequestSchema,
-          response: { 201: audioUploadResponseSchema },
+          response: { 201: audioUploadResponseSchema, 401: errorResponseSchema },
         },
       },
       async (request, reply) => {
+        await requireViewer(auth, request);
         const audioKey = audio.newKey();
         const uploadUrl = await audio.uploadUrl(audioKey, request.body.byteSize);
         return reply.code(201).send({ audioKey, uploadUrl });
@@ -52,13 +85,14 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
     app.post(
       "/jams",
       {
-        config: { rateLimit: { max: RATE_LIMITS.savesPerMinute, timeWindow: "1 minute" } },
+        config: SAVE_LIMIT,
         schema: {
           body: createJamRequestSchema,
-          response: { 201: jamSchema, 400: errorResponseSchema },
+          response: { 201: jamSchema, 400: errorResponseSchema, 401: errorResponseSchema },
         },
       },
       async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
         const { title, timing, audioKey, layers } = request.body;
         if ((await audio.size(audioKey)) === null) {
           return reply.code(400).send({ error: "The loop's audio hasn't been uploaded." });
@@ -71,22 +105,29 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
           }
         }
         // A nested create saves the jam and its layers in one transaction.
+        // The owner's own layers join the mix straight away.
         const row = await db.jam.create({
           data: {
             title,
             ...timing,
             audioKey,
+            ownerId: viewer.id,
             layers: {
               create: layers.map(({ name, kind, audioKey, mix }, position) => ({
                 name,
                 kind,
                 audioKey,
                 position,
+                authorId: viewer.id,
+                status: "approved" as const,
                 ...mix,
               })),
             },
           },
-          include: { layers: { orderBy: LAYER_ORDER } },
+          include: {
+            owner: PERSON,
+            layers: { orderBy: LAYER_ORDER, include: { author: PERSON } },
+          },
         });
         return reply.code(201).send(await toJam(row, audio));
       },
@@ -95,17 +136,26 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
     app.post(
       "/jams/:id/layers",
       {
+        config: SAVE_LIMIT,
         schema: {
           params: jamParamsSchema,
           body: createLayerRequestSchema,
-          response: { 201: layerSchema, 400: errorResponseSchema, 404: errorResponseSchema },
+          response: {
+            201: layerSchema,
+            400: errorResponseSchema,
+            401: errorResponseSchema,
+            404: errorResponseSchema,
+          },
         },
       },
       async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
         const jam = await db.jam.findUnique({
           where: { id: request.params.id },
         });
-        if (!jam) return reply.code(404).send({ error: "Jam not found." });
+        if (!jam || (jam.hiddenAt && jam.ownerId !== viewer.id)) {
+          return reply.code(404).send({ error: "Jam not found." });
+        }
         const { name, kind, mix, audioKey } = request.body;
         const problem = mixProblem(mix, loopSeconds(jam));
         if (problem) return reply.code(400).send({ error: problem });
@@ -114,11 +164,92 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
           return reply.code(400).send({ error: "The layer's audio hasn't been uploaded." });
         }
 
+        // Counts pending and declined layers too, so positions never repeat.
         const position = await db.layer.count({ where: { jamId: jam.id } });
         const row = await db.layer.create({
-          data: { jamId: jam.id, name, kind, audioKey, position, ...mix },
+          data: {
+            jamId: jam.id,
+            name,
+            kind,
+            audioKey,
+            position,
+            authorId: viewer.id,
+            status: viewer.id === jam.ownerId ? "approved" : "pending",
+            ...mix,
+          },
+          include: { author: PERSON },
         });
         return reply.code(201).send(await toLayer(row, audio));
+      },
+    );
+
+    app.patch(
+      "/jams/:id",
+      {
+        schema: {
+          params: jamParamsSchema,
+          body: updateJamRequestSchema,
+          response: {
+            200: jamSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+            404: errorResponseSchema,
+          },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const jam = await db.jam.findUnique({ where: { id: request.params.id } });
+        if (!jam) return reply.code(404).send({ error: "Jam not found." });
+        if (jam.ownerId !== viewer.id) {
+          return reply.code(403).send({ error: "Only the jam's owner can change it." });
+        }
+        const row = await db.jam.update({
+          where: { id: jam.id },
+          data: { isPublic: request.body.isPublic },
+          include: {
+            owner: PERSON,
+            layers: {
+              where: visibleTo(viewer.id),
+              orderBy: LAYER_ORDER,
+              include: { author: PERSON },
+            },
+          },
+        });
+        return reply.send(await toJam(row, audio));
+      },
+    );
+
+    app.patch(
+      "/jams/:id/layers/:layerId",
+      {
+        schema: {
+          params: layerParamsSchema,
+          body: reviewLayerRequestSchema,
+          response: {
+            200: layerSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+            404: errorResponseSchema,
+          },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const layer = await db.layer.findFirst({
+          where: { id: request.params.layerId, jamId: request.params.id },
+          include: { jam: { select: { ownerId: true } } },
+        });
+        if (!layer) return reply.code(404).send({ error: "Layer not found." });
+        if (layer.jam.ownerId !== viewer.id) {
+          return reply.code(403).send({ error: "Only the jam's owner can approve layers." });
+        }
+        const row = await db.layer.update({
+          where: { id: layer.id },
+          data: { status: request.body.status },
+          include: { author: PERSON },
+        });
+        return reply.send(await toLayer(row, audio));
       },
     );
 
@@ -131,19 +262,68 @@ export function jamRoutes({ db, audio }: AppDeps): FastifyPluginAsyncZod {
         },
       },
       async (request, reply) => {
+        const viewer = await viewerOf(auth, request);
         const row = await db.jam.findUnique({
           where: { id: request.params.id },
-          include: { layers: { orderBy: LAYER_ORDER } },
+          include: {
+            owner: PERSON,
+            layers: {
+              where: visibleTo(viewer?.id ?? null),
+              orderBy: LAYER_ORDER,
+              include: { author: PERSON },
+            },
+          },
         });
-        if (!row) return reply.code(404).send({ error: "Jam not found." });
+        const hiddenFromViewer =
+          row?.hiddenAt && viewer?.id !== row.ownerId && !(await isAdmin(db, viewer));
+        if (!row || hiddenFromViewer) return reply.code(404).send({ error: "Jam not found." });
         return reply.send(await toJam(row, audio));
+      },
+    );
+
+    app.post(
+      "/jams/:id/reports",
+      {
+        config: SAVE_LIMIT,
+        schema: {
+          params: jamParamsSchema,
+          body: createReportRequestSchema,
+          response: {
+            204: z.null(),
+            400: errorResponseSchema,
+            401: errorResponseSchema,
+            404: errorResponseSchema,
+            409: errorResponseSchema,
+          },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const jam = await db.jam.findUnique({ where: { id: request.params.id } });
+        if (!jam || jam.hiddenAt) return reply.code(404).send({ error: "Jam not found." });
+        if (jam.ownerId === viewer.id) {
+          return reply.code(400).send({ error: "You can't report your own jam." });
+        }
+        const { reason, details } = request.body;
+        // Checked before saving; the unique index on (jam, reporter) also
+        // stops two reports that arrive at the same moment.
+        const existing = await db.report.findUnique({
+          where: { jamId_reporterId: { jamId: jam.id, reporterId: viewer.id } },
+        });
+        if (existing) return reply.code(409).send({ error: "You've already reported this jam." });
+        await db.report.create({
+          data: { jamId: jam.id, reporterId: viewer.id, reason, details: details || null },
+        });
+        return reply.code(204).send(null);
       },
     );
   };
 }
 
+type LayerWithAuthor = LayerRow & { author: Person };
+
 /** Turns a database row into the API's layer shape, with a download link. */
-export async function toLayer(row: LayerRow, audio: AudioStore): Promise<Layer> {
+export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<Layer> {
   return {
     id: row.id,
     jamId: row.jamId,
@@ -158,15 +338,23 @@ export async function toLayer(row: LayerRow, audio: AudioStore): Promise<Layer> 
       audioStart: row.audioStart,
     },
     audioUrl: await audio.downloadUrl(row.audioKey),
+    status: row.status,
+    author: row.author,
     createdAt: row.createdAt.toISOString(),
   };
 }
 
 /** Turns a jam row and its layer rows into the API's jam shape. */
-export async function toJam(row: JamRow & { layers: LayerRow[] }, audio: AudioStore): Promise<Jam> {
+export async function toJam(
+  row: JamRow & { owner: Person; layers: LayerWithAuthor[] },
+  audio: AudioStore,
+): Promise<Jam> {
   return {
     id: row.id,
     title: row.title,
+    owner: row.owner,
+    isPublic: row.isPublic,
+    isHidden: row.hiddenAt !== null,
     timing: { bpm: row.bpm, beatsPerBar: row.beatsPerBar, bars: row.bars },
     audioUrl: await audio.downloadUrl(row.audioKey),
     layers: await Promise.all(row.layers.map((layer) => toLayer(layer, audio))),

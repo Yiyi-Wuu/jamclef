@@ -47,17 +47,68 @@ body {
   padding: 40px 16px;
 }
 
-.page-header {
+/* The bar at the top of every page. */
+.top-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 24px;
+  gap: 8px 24px;
+  margin-bottom: 28px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
-.page-header h1 {
-  margin: 0;
+.top-bar .home-link {
   font-size: 20px;
+  font-weight: 600;
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+
+.tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.tab:focus-visible,
+.home-link:focus-visible,
+.account-button:focus-visible,
+.account-dropdown-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .top-bar {
+    flex-wrap: wrap;
+  }
+
+  .tabs {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+.page-title {
+  margin: 0 0 16px;
+  font-size: 24px;
   font-weight: 600;
 }
 
@@ -521,6 +572,60 @@ body {
   min-height: 36px;
 }
 
+.account-menu {
+  position: relative;
+}
+
+.account-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.account-button:hover,
+.account-button[aria-expanded="true"] {
+  border-color: var(--border);
+}
+
+.account-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+
+.account-dropdown-item {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account-dropdown-item:hover {
+  background: var(--bg);
+}
+
 .account-photo {
   width: 28px;
   height: 28px;
@@ -577,6 +682,324 @@ body {
 
 .login-note {
   margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Saved layers waiting for the owner, or turned down. */
+.track-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.track-review-status {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.track-review .track-button {
+  padding: 4px 12px;
+}
+
+.track.is-pending {
+  border-left: 3px solid var(--accent);
+  padding-left: 9px;
+}
+
+.track.is-declined {
+  opacity: 0.6;
+}
+
+/* The title in the header goes back to the list of jams. */
+.home-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The list of jams. */
+.page > .player + .player {
+  margin-top: 16px;
+}
+
+.new-jam-button {
+  display: inline-block;
+  margin-bottom: 16px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.new-jam-button:focus-visible,
+.jam-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.jam-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jam-card {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.jam-card:hover {
+  border-color: var(--accent);
+}
+
+.jam-card-title {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.jam-card-details,
+.jam-card-news {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jam-card-news.is-waiting {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Setting up a new jam. */
+.new-jam {
+  gap: 20px;
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.field input:not([type="file"]) {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.field input:focus-visible,
+.source-option input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.field-row .field {
+  min-width: 100px;
+}
+
+.source-options {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.source-options legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.source-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.source-option:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.source-option input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.source-label {
+  display: block;
+  font-weight: 600;
+}
+
+.source-hint {
+  display: block;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+
+.page-actions .page-title,
+.page-actions .new-jam-button {
+  margin-bottom: 0;
+}
+
+/* The owner's switch for listing a jam on the Explore page. */
+.public-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.public-toggle input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.public-toggle input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Settings. */
+.profile-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-photo {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.settings-form {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+}
+
+/* A quiet link-style button, for things like "Report this jam". */
+.text-button {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.text-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.report-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.report-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.report-reason input {
+  accent-color: var(--accent);
+}
+
+.field textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.field textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The moderation page. */
+.reported-jam {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.reported-jam-head {
+  display: grid;
+  gap: 2px;
+}
+
+.reported-jam-head a {
+  color: inherit;
+}
+
+.report-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.report-details {
+  margin: 2px 0 0;
   color: var(--text-muted);
   font-size: 13px;
 }

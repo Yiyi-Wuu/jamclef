@@ -1,10 +1,9 @@
-// The home page: the login screen when signed out, the jam editor when signed in.
+// Shows its page only to signed-in users; everyone else gets the login screen.
+import type { ReactNode } from "react";
 import { authClient } from "./api/authClient";
-import { App } from "./App";
 import { LoginScreen } from "./LoginScreen";
-import { SAMPLE_LOOP } from "./loops";
 
-export function Home() {
+export function SignedIn({ children }: { children: ReactNode }) {
   const { data: session, isPending } = authClient.useSession();
 
   if (isPending) {
@@ -16,5 +15,5 @@ export function Home() {
       </main>
     );
   }
-  return session ? <App loop={SAMPLE_LOOP} /> : <LoginScreen />;
+  return session ? children : <LoginScreen />;
 }

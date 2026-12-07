@@ -2,6 +2,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TrackInfo } from "../audio/LoopPlayer";
 import { TrackList } from "./TrackList";
+import type { TrackReview } from "./TrackList";
 
 // A stand-in for an AudioBuffer: one second of silence at 48 kHz.
 const buffer = {
@@ -124,5 +125,46 @@ describe("TrackList", () => {
     const html = render([upload]);
     expect(html).not.toContain("Playing 0:");
     expect(html).toContain('aria-expanded="false"');
+  });
+});
+
+describe("TrackList reviews", () => {
+  const noop = () => {};
+  function renderReviews(reviews: Record<string, TrackReview>, owner: boolean) {
+    return renderToString(
+      <TrackList
+        tracks={tracks}
+        loopDuration={8}
+        timing={{ bpm: 120, beatsPerBar: 4, bars: 4 }}
+        getPlayhead={() => null}
+        fixedTrackIds={["loop"]}
+        onVolumeChange={noop}
+        onMutedChange={noop}
+        onOffsetChange={noop}
+        onTrimChange={noop}
+        onAudioStartChange={noop}
+        onDelete={noop}
+        reviews={reviews}
+        {...(owner ? { onReview: noop } : {})}
+      />,
+    );
+  }
+
+  it("gives the owner Approve and Decline on a pending layer", () => {
+    const html = renderReviews({ "take-1": { status: "pending", author: "Ben" } }, true);
+    expect(html).toContain("Waiting for the owner · by Ben");
+    expect(html).toContain("Approve Take 1");
+    expect(html).toContain("Decline Take 1");
+  });
+
+  it("only shows the status to anyone else", () => {
+    const html = renderReviews({ "take-1": { status: "pending", author: "Ben" } }, false);
+    expect(html).toContain("Waiting for the owner");
+    expect(html).not.toContain("Approve");
+  });
+
+  it("marks a declined layer", () => {
+    const html = renderReviews({ "take-1": { status: "declined", author: "Ben" } }, false);
+    expect(html).toContain("Declined by the owner");
   });
 });

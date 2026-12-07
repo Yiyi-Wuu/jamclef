@@ -4,12 +4,20 @@
 // for choosing which part plays. It's hidden until the row's "from 0:04.0"
 // label is clicked, and only one is open at a time.
 import { useEffect, useRef, useState } from "react";
+import type { LayerStatus } from "@jamclef/shared";
 import type { TrackInfo } from "../audio/LoopPlayer";
 import { formatOffset } from "../audio/layerOffset";
 import type { LoopTiming } from "../audio/timing";
 import { formatAudioStart } from "../audio/uploadLayer";
 import { FileStrip } from "./FileStrip";
 import { WaveformLane } from "./WaveformLane";
+
+/** A saved layer that isn't simply part of the mix: waiting for review, or turned down. */
+export interface TrackReview {
+  status: Exclude<LayerStatus, "approved">;
+  /** Who recorded or uploaded the layer. */
+  author: string;
+}
 
 interface TrackListProps {
   tracks: TrackInfo[];
@@ -27,6 +35,10 @@ interface TrackListProps {
   onDelete: (id: string) => void;
   /** Which upload's song strip starts open. None by default. */
   initialOpenStripId?: string | null;
+  /** Review status of saved layers, by track id. */
+  reviews?: Record<string, TrackReview>;
+  /** Given only to the jam's owner, who can approve or decline pending layers. */
+  onReview?: (id: string, status: "approved" | "declined") => void;
 }
 
 export function TrackList({
@@ -42,6 +54,8 @@ export function TrackList({
   fixedTrackIds,
   onDelete,
   initialOpenStripId = null,
+  reviews = {},
+  onReview,
 }: TrackListProps) {
   const listRef = useRef<HTMLUListElement>(null);
   // At most one song strip is open at a time, so long lists stay compact.
@@ -78,6 +92,8 @@ export function TrackList({
           onTrimChange={onTrimChange}
           onAudioStartChange={onAudioStartChange}
           onDelete={onDelete}
+          review={reviews[track.id]}
+          onReview={onReview}
           stripOpen={openStripId === track.id}
           onStripOpenChange={(open) => setOpenStripId(open ? track.id : null)}
         />
@@ -97,6 +113,8 @@ interface TrackRowProps {
   onTrimChange: (id: string, start: number, end: number) => void;
   onAudioStartChange: (id: string, seconds: number) => void;
   onDelete: (id: string) => void;
+  review: TrackReview | undefined;
+  onReview: ((id: string, status: "approved" | "declined") => void) | undefined;
   stripOpen: boolean;
   onStripOpenChange: (open: boolean) => void;
 }
@@ -112,6 +130,8 @@ function TrackRow({
   onTrimChange,
   onAudioStartChange,
   onDelete,
+  review,
+  onReview,
   stripOpen,
   onStripOpenChange,
 }: TrackRowProps) {
@@ -123,7 +143,36 @@ function TrackRow({
   const stripId = `${track.id}-strip`;
 
   return (
-    <li className="track">
+    <li className={review ? `track is-${review.status}` : "track"}>
+      {review && (
+        <div className="track-review">
+          <span className="track-review-status">
+            {review.status === "pending"
+              ? `Waiting for the owner · by ${review.author}`
+              : `Declined by the owner · by ${review.author}`}
+          </span>
+          {review.status === "pending" && onReview && (
+            <>
+              <button
+                type="button"
+                className="track-button"
+                aria-label={`Approve ${track.name}`}
+                onClick={() => onReview(track.id, "approved")}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="track-button"
+                aria-label={`Decline ${track.name}`}
+                onClick={() => onReview(track.id, "declined")}
+              >
+                Decline
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="track-controls">
         <span className="track-name">{track.name}</span>
         {hasStrip ? (

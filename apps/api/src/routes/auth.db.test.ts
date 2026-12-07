@@ -2,7 +2,14 @@
 // check the parts that happen on this server.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, TEST_SITE_URL, testAuth, testDb } from "../test/helpers";
+import {
+  fakeAudioStore,
+  resetDb,
+  signedInUser,
+  TEST_SITE_URL,
+  testAuth,
+  testDb,
+} from "../test/helpers";
 
 const db = testDb();
 let app: ReturnType<typeof buildApp>;
@@ -58,5 +65,49 @@ describe("POST /api/auth/sign-in/social", () => {
   it("won't send people to another website after signing in", async () => {
     const res = await signIn("https://evil.example/");
     expect(res.statusCode).toBe(403);
+  });
+});
+
+describe("POST /api/auth/update-user", () => {
+  async function rename(body: object) {
+    const { user, cookie } = await signedInUser(db, "Ada");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/update-user",
+      headers: { cookie, origin: TEST_SITE_URL },
+      payload: body,
+    });
+    const saved = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    return { res, saved };
+  }
+
+  it("changes the signed-in user's display name", async () => {
+    const { res, saved } = await rename({ name: "Ada L." });
+    expect(res.statusCode).toBe(200);
+    expect(saved.name).toBe("Ada L.");
+  });
+
+  it("refuses an empty or very long name", async () => {
+    for (const name of ["", "x".repeat(51), "  Ada  "]) {
+      const { res, saved } = await rename({ name });
+      expect(res.statusCode).toBe(400);
+      expect(saved.name).toBe("Ada");
+    }
+  });
+
+  it("won't change anything but the name", async () => {
+    const { res, saved } = await rename({ name: "Ada", image: "https://evil.example/x.png" });
+    expect(res.statusCode).toBe(400);
+    expect(saved.image).toBeNull();
+  });
+
+  it("needs a signed-in user", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/update-user",
+      headers: { origin: TEST_SITE_URL },
+      payload: { name: "Ada" },
+    });
+    expect(res.statusCode).toBe(401);
   });
 });
