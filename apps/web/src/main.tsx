@@ -4,6 +4,7 @@
 //   /explore    everyone's public jams, open to anyone
 //   /new        set up a new jam (signed in)
 //   /settings   display name and signing out (signed in)
+//   /calibrate  measure recording latency (signed in)
 //   /admin      reported jams, for moderators (signed in)
 //   anything else: the list of your jams (signed in)
 //
@@ -11,6 +12,7 @@
 // router to keep in sync.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { CalibrationPage } from "./CalibrationPage";
 import { ExplorePage } from "./ExplorePage";
 import { jamIdFromPath } from "./jamPath";
 import { JamsPage } from "./JamsPage";
@@ -40,6 +42,13 @@ function pageFor(path: string) {
     return (
       <SignedIn>
         <SettingsPage />
+      </SignedIn>
+    );
+  }
+  if (page === "/calibrate") {
+    return (
+      <SignedIn>
+        <CalibrationPage />
       </SignedIn>
     );
   }

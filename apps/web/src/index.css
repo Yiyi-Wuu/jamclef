@@ -446,6 +446,7 @@ body {
   color: var(--text-muted);
   font: inherit;
   font-size: 14px;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -1002,4 +1003,11 @@ body {
   margin: 2px 0 0;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+.calibration-tips {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--text-muted);
+  line-height: 1.6;
 }

@@ -81,6 +81,11 @@ export class TakeRecorder {
     this.node.port.onmessage = (event: MessageEvent<RecorderEvent>) => this.onEvent(event.data);
   }
 
+  /** The browser's id for the microphone in use, or "" if it doesn't say. */
+  get deviceId(): string {
+    return this.stream.getAudioTracks()[0]?.getSettings().deviceId ?? "";
+  }
+
   get isRecording(): boolean {
     return this.pending !== null;
   }

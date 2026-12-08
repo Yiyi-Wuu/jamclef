@@ -7,11 +7,13 @@
 // 2. Record from now until one loop after that bar line, plus a safety margin.
 //    Starting early and ending late means the samples that belong to the
 //    loop are always inside the recording, even after latency shifts them.
-// 3. Find the sample that lines up with the bar line (alignment.ts).
+// 3. Find the sample that lines up with the bar line (alignment.ts), using
+//    this microphone's calibrated latency if one was saved.
 // 4. Cut exactly one loop from there, then rotate it so the audio played at
 //    bar N sits at bar N's place in the layer.
 import { findTakeStartSample } from "./alignment";
 import { wrapTime } from "./layerOffset";
+import { loadLatency } from "./calibrationStore";
 import { createLayerBuffer } from "./layerBuffer";
 import type { LoopPlayer } from "./LoopPlayer";
 import type { TakeRecorder } from "./TakeRecorder";
@@ -35,7 +37,8 @@ export async function recordLayer(
   onTargetChosen?.(targetTime, barStartingAt(targetTime, startTime, timing));
 
   const take = await recorder.record(targetTime + player.loopDuration + CAPTURE_MARGIN_SECONDS);
-  const start = findTakeStartSample(take, targetTime);
+  const measured = loadLatency(localStorage, recorder.deviceId);
+  const start = findTakeStartSample(take, targetTime, measured?.latencySeconds ?? null);
 
   // Where in the loop the take began, in samples.
   const loopSeconds = wrapTime(targetTime - startTime, player.loopDuration);

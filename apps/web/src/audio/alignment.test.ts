@@ -41,4 +41,15 @@ describe("findTakeStartSample", () => {
   it("goes negative when bar 1 came before the recording started", () => {
     expect(findTakeStartSample(makeTake(), 15.5)).toBe(-24000);
   });
+
+  it("uses a measured latency instead of the reported ones", () => {
+    const take = makeTake({ baseLatency: 0.01, outputLatency: 0.02, inputLatency: 0.01 });
+    // 2.1 s × 48000.
+    expect(findTakeStartSample(take, 18, 0.1)).toBe(100800);
+  });
+
+  it("uses a measured latency of zero rather than falling back", () => {
+    const take = makeTake({ outputLatency: 0.02 });
+    expect(findTakeStartSample(take, 18, 0)).toBe(96000);
+  });
 });

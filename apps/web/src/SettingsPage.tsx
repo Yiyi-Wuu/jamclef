@@ -1,4 +1,4 @@
-// The signed-in user's settings: their display name, and signing out.
+// The signed-in user's settings: their display name, recording latency, and signing out.
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { MAX_DISPLAY_NAME_LENGTH, updateProfileSchema } from "@jamclef/shared";
@@ -81,6 +81,20 @@ export function SettingsPage() {
             )}
           </div>
         </form>
+      </section>
+
+      <section className="player" aria-labelledby="latency-title">
+        <h2 id="latency-title" className="section-title">
+          Recording latency
+        </h2>
+        <p className="player-status">
+          If your recorded layers sound a little late or early, measure the delay on this device.
+        </p>
+        <div className="player-controls">
+          <a className="toggle-button" href="/calibrate">
+            Measure latency
+          </a>
+        </div>
       </section>
 
       <section className="player" aria-labelledby="account-title">
