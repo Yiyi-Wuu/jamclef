@@ -23,6 +23,7 @@ export function SharedJam({ jamId }: { jamId: string }) {
             title: jam.title,
             url: jam.audioUrl,
             flacUrl: jam.flacUrl,
+            loudnessLufs: jam.loudnessLufs,
             timing: jam.timing,
             jamId: jam.id,
             ownerId: jam.owner.id,

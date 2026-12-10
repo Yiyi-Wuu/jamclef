@@ -13,15 +13,28 @@ export const processAudioJobSchema = z.object({
 });
 export type ProcessAudioJob = z.infer<typeof processAudioJobSchema>;
 
+/**
+ * The current version of the processing. Raise it when the worker starts
+ * making something new; files processed by an older version are then
+ * processed again by the sweep.
+ * - 1: FLAC copy.
+ * - 2: adds loudness and waveform peaks.
+ */
+export const PIPELINE_VERSION = 2;
+
+/** Points in a waveform preview. */
+export const WAVEFORM_POINTS = 120;
+
 /** Tries before a job counts as failed: 1 try plus 4 retries. */
 export const AUDIO_JOB_ATTEMPTS = 5;
 
 /** BullMQ options every audio job gets, whether the API or the sweep adds it. */
 export function audioJobOptions(key: string) {
   return {
-    // One job id per file. BullMQ ignores a job whose id it already has, so
-    // the API and the sweep can both queue a file without it running twice.
-    jobId: key,
+    // One job id per file and version. BullMQ ignores a job whose id it
+    // already has, so the API and the sweep can both queue a file without it
+    // running twice, while a new version still gets a new job.
+    jobId: `${key}@v${PIPELINE_VERSION}`,
     attempts: AUDIO_JOB_ATTEMPTS,
     // Waits 2 s, 4 s, 8 s, … between tries, so a brief outage can pass.
     backoff: { type: "exponential" as const, delay: 2000 },

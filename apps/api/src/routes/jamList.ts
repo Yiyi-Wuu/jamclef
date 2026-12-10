@@ -41,7 +41,10 @@ async function jamPage(
     orderBy: NEWEST_FIRST,
     take: JAM_PAGE_SIZE + 1,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    include: { owner: { select: { id: true, name: true } } },
+    include: {
+      owner: { select: { id: true, name: true } },
+      audio: { select: { peaks: true } },
+    },
   });
   const page = rows.slice(0, JAM_PAGE_SIZE);
   const hasMore = rows.length > JAM_PAGE_SIZE;
@@ -70,6 +73,7 @@ async function jamPage(
     // see their own declined ones.
     pendingLayers: kind === "public" ? 0 : countOf(row.id, "pending"),
     declinedLayers: kind === "contributor" ? countOf(row.id, "declined") : 0,
+    waveform: row.audio.peaks.length > 0 ? row.audio.peaks : null,
     createdAt: row.createdAt.toISOString(),
   }));
   return { jams, nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null };

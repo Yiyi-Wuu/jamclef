@@ -57,7 +57,7 @@ const LAYER_ORDER = [{ position: "asc" as const }, { createdAt: "asc" as const }
 const PERSON = { select: { id: true, name: true } };
 
 /** What toLayer and toJam need to know about an audio file. */
-const AUDIO = { select: { status: true, flacKey: true } };
+const AUDIO = { select: { status: true, flacKey: true, loudnessLufs: true } };
 
 /** A layer row with what toLayer needs. */
 const LAYER_INCLUDE = { author: PERSON, audio: AUDIO };
@@ -368,7 +368,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
   };
 }
 
-type AudioInfo = Pick<AudioFile, "status" | "flacKey">;
+type AudioInfo = Pick<AudioFile, "status" | "flacKey" | "loudnessLufs">;
 type LayerWithAuthor = LayerRow & { author: Person; audio: AudioInfo };
 
 /** The FLAC copy's link once the worker has made it, otherwise null. */
@@ -393,6 +393,7 @@ export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<
     },
     audioUrl: await audio.downloadUrl(row.audioKey),
     flacUrl: await flacUrlOf(row.audio, audio),
+    loudnessLufs: row.audio.loudnessLufs,
     status: row.status,
     author: row.author,
     createdAt: row.createdAt.toISOString(),
@@ -413,6 +414,7 @@ export async function toJam(
     timing: { bpm: row.bpm, beatsPerBar: row.beatsPerBar, bars: row.bars },
     audioUrl: await audio.downloadUrl(row.audioKey),
     flacUrl: await flacUrlOf(row.audio, audio),
+    loudnessLufs: row.audio.loudnessLufs,
     layers: await Promise.all(row.layers.map((layer) => toLayer(layer, audio))),
     createdAt: row.createdAt.toISOString(),
   };

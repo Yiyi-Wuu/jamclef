@@ -1,5 +1,6 @@
 import { createDb } from "@jamclef/api/db";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { PIPELINE_VERSION } from "@jamclef/shared";
 import { SWEEP_AFTER_MS, SWEEP_BATCH, sweepWaiting } from "./sweep";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
@@ -18,7 +19,10 @@ async function file(
   msAgo: number,
   status: "waiting" | "ready" | "failed" = "waiting",
 ) {
-  await db.audioFile.create({ data: { key, status, createdAt: new Date(NOW.getTime() - msAgo) } });
+  // Ready files here are up to date, so only their age matters.
+  await db.audioFile.create({
+    data: { key, status, version: PIPELINE_VERSION, createdAt: new Date(NOW.getTime() - msAgo) },
+  });
 }
 
 describe("sweepWaiting", () => {
@@ -34,6 +38,20 @@ describe("sweepWaiting", () => {
 
     expect(keys).toEqual(["a", "b"]);
     expect(queued).toEqual(["a", "b"]);
+  });
+
+  it("queues ready files made by an older version", async () => {
+    await db.audioFile.create({
+      data: { key: "old", status: "ready", version: PIPELINE_VERSION - 1, createdAt: NOW },
+    });
+    await db.audioFile.create({
+      data: { key: "current", status: "ready", version: PIPELINE_VERSION, createdAt: NOW },
+    });
+    await db.audioFile.create({
+      data: { key: "broken", status: "failed", version: 0, createdAt: NOW },
+    });
+
+    expect(await sweepWaiting(db, async () => {}, NOW)).toEqual(["old"]);
   });
 
   it("doesn't call the queue when nothing is waiting", async () => {

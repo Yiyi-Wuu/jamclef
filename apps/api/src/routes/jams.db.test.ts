@@ -512,3 +512,16 @@ describe("audio processing", () => {
     expect(queue.queued).toEqual([]);
   });
 });
+
+describe("loudness", () => {
+  it("sends each file's measured loudness, or null before it's measured", async () => {
+    const loop = uploaded();
+    const drums = newLayer("Drums");
+    const jamId = jamSchema.parse((await postJam({ audioKey: loop, layers: [drums] })).json()).id;
+    await db.audioFile.update({ where: { key: drums.audioKey }, data: { loudnessLufs: -14.5 } });
+
+    const jam = jamSchema.parse((await getJam(jamId, owner.cookie)).json());
+    expect(jam.loudnessLufs).toBeNull();
+    expect(jam.layers[0]?.loudnessLufs).toBe(-14.5);
+  });
+});

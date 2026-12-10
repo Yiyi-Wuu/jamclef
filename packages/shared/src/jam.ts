@@ -128,6 +128,8 @@ export const layerSchema = z.object({
   mix: layerMixSchema,
   audioUrl: z.url(),
   flacUrl: z.url().nullable(),
+  /** Measured loudness in LUFS, or null if not measured yet or silent. */
+  loudnessLufs: z.number().nullable(),
   status: layerStatusSchema,
   author: personSchema,
   createdAt: z.iso.datetime(),
@@ -151,6 +153,7 @@ export const jamSchema = z.object({
   audioUrl: z.url(),
   /** The loop's FLAC copy, like a layer's `flacUrl`. */
   flacUrl: z.url().nullable(),
+  loudnessLufs: z.number().nullable(),
   layers: z.array(layerSchema),
   createdAt: z.iso.datetime(),
 });
@@ -193,6 +196,8 @@ export const jamSummarySchema = z.object({
   approvedLayers: z.int().min(0),
   pendingLayers: z.int().min(0),
   declinedLayers: z.int().min(0),
+  /** The loop's waveform for a preview, from 0 to 1, or null until it's processed. */
+  waveform: z.array(z.number().min(0).max(1)).nullable(),
   createdAt: z.iso.datetime(),
 });
 export type JamSummary = z.infer<typeof jamSummarySchema>;

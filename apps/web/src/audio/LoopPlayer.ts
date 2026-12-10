@@ -5,7 +5,8 @@
 //   one loop length. An AudioBufferSourceNode with `loop = true` repeats it
 //   sample-exactly, with no gap, because the audio hardware does the repeating.
 // - All tracks start at the same AudioContext time, so they stay in sync.
-// - Each track goes through its own GainNode, which sets its volume and mute.
+// - Each track goes through its own GainNode, which sets its volume and mute,
+//   times its loudness-matching gain (loudness.ts).
 // - A source node can only be started once, so every Play creates new ones.
 // - When playback starts is decided by chooseStartTime() in timing.ts.
 // - The metronome is a hidden click track that loops along with the mix. Its
@@ -57,6 +58,8 @@ interface Track extends TrackInfo {
   /** What actually plays: `buffer`, or a trimmed copy of it. */
   playBuffer: AudioBuffer;
   gain: GainNode;
+  /** Brings the track to a matched loudness. Multiplies `volume`. */
+  loudnessGain: number;
   source: AudioBufferSourceNode | null;
 }
 
@@ -270,6 +273,17 @@ export class LoopPlayer {
     this.applyGain(track);
   }
 
+  /**
+   * Sets the gain that matches a track's loudness to the others (see
+   * loudness.ts). The volume slider then works on top of it.
+   */
+  setLoudnessGain(id: string, gain: number): void {
+    const track = this.tracks.get(id);
+    if (!track) return;
+    track.loudnessGain = gain;
+    this.applyGain(track);
+  }
+
   setMuted(id: string, muted: boolean): void {
     const track = this.tracks.get(id);
     if (!track) return;
@@ -333,6 +347,7 @@ export class LoopPlayer {
       fullAudio: null,
       audioStart: 0,
       gain,
+      loudnessGain: 1,
       volume: 1,
       muted: false,
       offset: 0,
@@ -393,7 +408,7 @@ export class LoopPlayer {
   }
 
   private applyGain(track: Track): void {
-    const target = track.muted ? 0 : track.volume;
+    const target = track.muted ? 0 : track.volume * track.loudnessGain;
     track.gain.gain.setTargetAtTime(target, this.context.currentTime, VOLUME_SMOOTHING_SECONDS);
   }
 }

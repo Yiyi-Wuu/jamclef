@@ -4,6 +4,7 @@ import { createDb } from "@jamclef/api/db";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { decodeFlacToPcm, ffmpegPath } from "./ffmpeg";
 import { processAudio, type AudioFiles } from "./processAudio";
+import { PIPELINE_VERSION, WAVEFORM_POINTS } from "@jamclef/shared";
 import { makeWav, testTone } from "./test/wav";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -70,8 +71,43 @@ describe("processAudio", () => {
       durationSeconds: 2,
       sampleRate: 48000,
       channels: 2,
+      version: PIPELINE_VERSION,
       error: null,
     });
+  });
+
+  it("measures loudness and a waveform", async () => {
+    await upload(makeWav([testTone(2, 48000)], 48000));
+    await processAudio(KEY, deps);
+
+    const row = await db.audioFile.findUniqueOrThrow({ where: { key: KEY } });
+    // A sine at half volume with a little noise: about -9 LUFS.
+    expect(row.loudnessLufs).toBeGreaterThan(-12);
+    expect(row.loudnessLufs).toBeLessThan(-6);
+    expect(row.peaks).toHaveLength(WAVEFORM_POINTS);
+    expect(Math.max(...row.peaks)).toBeGreaterThan(0.5);
+  });
+
+  it("stores no loudness for silence", async () => {
+    await upload(makeWav([new Float32Array(48000)], 48000));
+    await processAudio(KEY, deps);
+
+    const row = await db.audioFile.findUniqueOrThrow({ where: { key: KEY } });
+    expect(row.loudnessLufs).toBeNull();
+    expect(row.peaks.every((peak) => peak === 0)).toBe(true);
+  });
+
+  it("processes a file again when an older version made it", async () => {
+    await upload(makeWav([testTone(0.5, 48000)], 48000));
+    await db.audioFile.update({
+      where: { key: KEY },
+      data: { status: "ready", version: PIPELINE_VERSION - 1, flacKey: FLAC_KEY },
+    });
+
+    expect(await processAudio(KEY, deps)).toBe("ready");
+    const row = await db.audioFile.findUniqueOrThrow({ where: { key: KEY } });
+    expect(row).toMatchObject({ status: "ready", version: PIPELINE_VERSION });
+    expect(row.peaks).toHaveLength(WAVEFORM_POINTS);
   });
 
   it("keeps the exact length, so loops stay in time", async () => {

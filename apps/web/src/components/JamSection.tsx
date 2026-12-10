@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { JamListKind, JamSummary } from "@jamclef/shared";
 import { exploreJams, listJams } from "../api/jamApi";
 import { jamPath } from "../jamPath";
+import { hasSound, MiniWaveform } from "./MiniWaveform";
 
 type ListState =
   | { phase: "loading" }
@@ -112,6 +113,7 @@ export function JamSection({
               <li key={jam.id}>
                 <a className="jam-card" href={jamPath(jam.id)}>
                   <span className="jam-card-title">{jam.title}</span>
+                  {hasSound(jam.waveform) && <MiniWaveform peaks={jam.waveform} />}
                   <span className="jam-card-details">{jamDetails(jam, kind)}</span>
                   {news && (
                     <span

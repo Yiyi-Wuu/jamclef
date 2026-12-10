@@ -40,6 +40,15 @@ model AudioFile {
   durationSeconds Float?
   sampleRate      Int?
   channels        Int?
+  // Integrated loudness in LUFS (EBU R128), the unit Spotify and YouTube use.
+  // Null for silence. The website turns each track up or down to match.
+  loudnessLufs    Float?
+  // A small waveform for previews: the loudest sample in each of 120 equal
+  // slices, from 0 to 1.
+  peaks           Float[]     @default([])
+  // Which version of the processing made this file's copies. When the
+  // worker learns to do more, older files are processed again.
+  version         Int         @default(0)
   // Why processing failed, for debugging. Not shown to users.
   error           String?
   createdAt       DateTime    @default(now())
@@ -47,8 +56,9 @@ model AudioFile {
   jams            Jam[]
   layers          Layer[]
 
-  // The sweep finds files left waiting, oldest first.
+  // The sweep finds files left waiting, oldest first, and outdated ones.
   @@index([status, createdAt])
+  @@index([status, version])
 }
 
 // A loop with a title and tempo. See packages/shared/src/jam.ts.

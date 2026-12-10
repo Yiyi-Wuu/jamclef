@@ -84,3 +84,25 @@ export function readWavInfo(bytes: Uint8Array): WavInfo {
   }
   throw new InvalidWavError("No samples found");
 }
+
+/**
+ * A waveform preview: splits the samples into `points` equal slices and
+ * returns the loudest sample in each, from 0 to 1, rounded to 3 decimals so
+ * it stays small. With several channels, the loudest channel wins.
+ */
+export function wavPeaks(bytes: Uint8Array, info: WavInfo, points: number): number[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const frameBytes = info.channels * 2;
+  return Array.from({ length: points }, (_, point) => {
+    const from = Math.floor((point * info.frames) / points);
+    const to = Math.max(from + 1, Math.floor(((point + 1) * info.frames) / points));
+    let peak = 0;
+    for (let frame = from; frame < to && frame < info.frames; frame++) {
+      for (let channel = 0; channel < info.channels; channel++) {
+        const sample = view.getInt16(info.dataOffset + frame * frameBytes + channel * 2, true);
+        peak = Math.max(peak, Math.abs(sample) / 32768);
+      }
+    }
+    return Math.round(Math.min(1, peak) * 1000) / 1000;
+  });
+}

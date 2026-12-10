@@ -8,6 +8,8 @@ export interface LoopInfo {
   url: string;
   /** A saved jam's FLAC copy of the loop, once the worker has made it. */
   flacUrl?: string | null;
+  /** The loop's measured loudness, for loudness matching. */
+  loudnessLufs?: number | null;
   timing: LoopTiming;
   /** For a jam opened from a share link: its id, owner and saved layers. */
   jamId?: string;

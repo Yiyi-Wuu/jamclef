@@ -6,6 +6,7 @@ import { addLayer, createJam, uploadAudio } from "./api/jamApi";
 import { createLayerBuffer } from "./audio/layerBuffer";
 import { wrapTime } from "./audio/layerOffset";
 import { loadSavedAudio } from "./audio/loadAudio";
+import { loudnessGain } from "./audio/loudness";
 import { LOOP_TRACK_ID } from "./audio/LoopPlayer";
 import type { LoopPlayer, TrackInfo } from "./audio/LoopPlayer";
 import type { LoopTiming } from "./audio/timing";
@@ -161,5 +162,6 @@ export async function restoreLayers(player: LoopPlayer, layers: Layer[]): Promis
     player.setTrim(id, layer.mix.trimStart, layer.mix.trimEnd);
     player.setVolume(id, layer.mix.volume);
     player.setMuted(id, layer.mix.muted);
+    player.setLoudnessGain(id, loudnessGain(layer.loudnessLufs));
   });
 }

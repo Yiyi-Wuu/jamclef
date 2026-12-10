@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeWav } from "./test/wav";
-import { InvalidWavError, readWavInfo } from "./wavInfo";
+import { InvalidWavError, readWavInfo, wavPeaks } from "./wavInfo";
 
 const tone = (frames: number) => Float32Array.from({ length: frames }, (_, i) => Math.sin(i / 10));
 
@@ -42,5 +42,27 @@ describe("readWavInfo", () => {
   it("refuses a file that's cut short", () => {
     const whole = makeWav([tone(1000)], 48000);
     expect(() => readWavInfo(whole.subarray(0, 500))).toThrow(/cut short/);
+  });
+});
+
+describe("wavPeaks", () => {
+  it("finds the loudest sample in each slice", () => {
+    // Quiet first half, loud second half.
+    const samples = Float32Array.from({ length: 1000 }, (_, i) => (i < 500 ? 0.25 : -0.75));
+    const bytes = makeWav([samples], 48000);
+    expect(wavPeaks(bytes, readWavInfo(bytes), 4)).toEqual([0.25, 0.25, 0.75, 0.75]);
+  });
+
+  it("uses the louder channel", () => {
+    const bytes = makeWav(
+      [new Float32Array(100).fill(0.1), new Float32Array(100).fill(0.5)],
+      48000,
+    );
+    expect(wavPeaks(bytes, readWavInfo(bytes), 2)).toEqual([0.5, 0.5]);
+  });
+
+  it("works with fewer samples than points", () => {
+    const bytes = makeWav([Float32Array.of(0.5, 1)], 48000);
+    expect(wavPeaks(bytes, readWavInfo(bytes), 4)).toHaveLength(4);
   });
 });

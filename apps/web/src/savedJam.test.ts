@@ -67,6 +67,7 @@ function fakeNetwork() {
           isHidden: false,
           audioUrl: "http://storage.test/a",
           flacUrl: null,
+          loudnessLufs: null,
         };
         return reply({ ...jam, layers: [], createdAt: now }, 201);
       }
@@ -76,6 +77,7 @@ function fakeNetwork() {
         ...body,
         audioUrl: "http://storage.test/b",
         flacUrl: null,
+        loudnessLufs: null,
       };
       return reply({ ...layer, status: "approved", author: me, createdAt: now }, 201);
     }),

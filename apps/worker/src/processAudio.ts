@@ -2,22 +2,25 @@
 // 1. Checks that it's a 16-bit PCM WAV (wavInfo.ts).
 // 2. Converts it to FLAC with FFmpeg.
 // 3. Decodes the FLAC again and checks every sample matches the WAV.
-// 4. Stores the FLAC and marks the file ready.
+// 4. Measures loudness and a small waveform for previews.
+// 5. Stores the FLAC and marks the file ready, with the PIPELINE_VERSION
+//    that made it.
 //
 // FLAC is lossless: it keeps every sample exactly, so layers stay lined up to
 // the sample. Lossy formats such as MP3 and AAC add a short silence at the
 // start that browsers don't all remove the same way, which would shift
 // layers out of time.
 //
-// Running it again on a finished file does nothing, so a job that runs twice
-// is harmless.
+// Running it again on a file already done by this version does nothing, so
+// a job that runs twice is harmless. A file done by an older version is
+// processed again; it stays ready meanwhile, so the website keeps its FLAC.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { flacKeyFor } from "@jamclef/shared";
+import { flacKeyFor, PIPELINE_VERSION, WAVEFORM_POINTS } from "@jamclef/shared";
 import type { Db } from "@jamclef/api/db";
-import { decodeFlacToPcm, encodeFlac } from "./ffmpeg";
-import { InvalidWavError, readWavInfo } from "./wavInfo";
+import { decodeFlacToPcm, encodeFlac, measureLoudness } from "./ffmpeg";
+import { InvalidWavError, readWavInfo, wavPeaks } from "./wavInfo";
 
 /** Reading and writing files in storage, so tests can keep them in memory. */
 export interface AudioFiles {
@@ -33,7 +36,7 @@ export interface ProcessDeps {
 
 /**
  * - ready: the FLAC copy was made.
- * - already-done: the file was finished before, so nothing changed.
+ * - already-done: this version finished the file before (or it failed), so nothing changed.
  * - invalid: the upload isn't a usable WAV; it's marked failed and not retried.
  * - unknown: no AudioFile row has this key.
  */
@@ -47,7 +50,8 @@ export async function processAudio(key: string, deps: ProcessDeps): Promise<Proc
   const { db, files } = deps;
   const row = await db.audioFile.findUnique({ where: { key } });
   if (!row) return "unknown";
-  if (row.status !== "waiting") return "already-done";
+  if (row.status === "failed") return "already-done";
+  if (row.status === "ready" && row.version >= PIPELINE_VERSION) return "already-done";
 
   const wav = await files.read(key);
   let info;
@@ -74,6 +78,9 @@ export async function processAudio(key: string, deps: ProcessDeps): Promise<Proc
       throw new Error(`The FLAC copy of ${key} doesn't match the WAV`);
     }
 
+    const loudnessLufs = await measureLoudness(deps.ffmpegPath, wavPath);
+    const peaks = wavPeaks(wav, info, WAVEFORM_POINTS);
+
     const flacKey = flacKeyFor(key);
     await files.write(flacKey, await readFile(flacPath), "audio/flac");
     await db.audioFile.update({
@@ -84,6 +91,9 @@ export async function processAudio(key: string, deps: ProcessDeps): Promise<Proc
         durationSeconds: info.durationSeconds,
         sampleRate: info.sampleRate,
         channels: info.channels,
+        loudnessLufs,
+        peaks,
+        version: PIPELINE_VERSION,
         error: null,
       },
     });

@@ -1,6 +1,7 @@
-// Background worker: takes audio jobs off the BullMQ queue and processes
-// them (processAudio.ts), and every minute queues any file left waiting
-// (sweep.ts).
+// Background worker:
+// - takes audio jobs off the BullMQ queue and processes them (processAudio.ts)
+// - every minute, queues any file left waiting or made by an older version (sweep.ts)
+// - every 6 hours, deletes audio nobody uses (cleanup.ts)
 //
 // A job that throws is retried with growing waits (audioJobOptions in
 // packages/shared). After the last try fails, the file is marked failed and
@@ -9,10 +10,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { bullmqAudioJobs } from "@jamclef/api/audioJobs";
 import { createDb } from "@jamclef/api/db";
-import { createStorage, readFile, writeFile } from "@jamclef/api/storage";
+import { createStorage, deleteFiles, listFiles, readFile, writeFile } from "@jamclef/api/storage";
 import { AUDIO_QUEUE, processAudioJobSchema, type ProcessAudioJob } from "@jamclef/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { cleanUpUnusedAudio } from "./cleanup";
 import { ffmpegPath } from "./ffmpeg";
 import { markFailed, processAudio } from "./processAudio";
 import { sweepWaiting } from "./sweep";
@@ -31,6 +33,9 @@ connection.on("error", (error) => console.error("redis:", error.message));
 /** Jobs run at the same time. FFmpeg uses one core per job. */
 const CONCURRENCY = 2;
 const SWEEP_EVERY_MS = 60_000;
+const CLEANUP_EVERY_MS = 6 * 60 * 60_000;
+/** The first cleanup waits a little, so restarts during development don't each run one. */
+const FIRST_CLEANUP_AFTER_MS = 5 * 60_000;
 
 const db = createDb();
 const storage = createStorage();
@@ -74,18 +79,34 @@ worker.on("error", (error) => console.error("worker:", error.message));
 async function sweep() {
   try {
     const keys = await sweepWaiting(db, jobs.enqueue);
-    if (keys.length > 0) console.log(`worker: sweep queued ${keys.length} waiting file(s)`);
+    if (keys.length > 0) console.log(`worker: sweep queued ${keys.length} file(s)`);
   } catch (error) {
     console.error("worker: sweep failed", error);
   }
 }
 
+async function cleanUp() {
+  try {
+    const result = await cleanUpUnusedAudio(db, {
+      list: (prefix) => listFiles(storage, prefix),
+      remove: (keys) => deleteFiles(storage, keys),
+    });
+    console.log(`worker: cleanup deleted ${result.files} file(s) and ${result.rows} unused row(s)`);
+  } catch (error) {
+    console.error("worker: cleanup failed", error);
+  }
+}
+
 void sweep();
 const sweepTimer = setInterval(() => void sweep(), SWEEP_EVERY_MS);
+let cleanupTimer = setTimeout(function runCleanup() {
+  void cleanUp().finally(() => (cleanupTimer = setTimeout(runCleanup, CLEANUP_EVERY_MS)));
+}, FIRST_CLEANUP_AFTER_MS);
 
 // On Ctrl+C or a deploy, let running jobs finish before exiting.
 async function shutdown() {
   clearInterval(sweepTimer);
+  clearTimeout(cleanupTimer);
   await worker.close();
   await jobs.close();
   connection.disconnect();

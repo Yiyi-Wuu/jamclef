@@ -6,6 +6,7 @@ import { reviewLayer, updateJam } from "./api/jamApi";
 import { makeClickSamples } from "./audio/click";
 import { wrapTime } from "./audio/layerOffset";
 import { loadSavedAudio } from "./audio/loadAudio";
+import { loudnessGain } from "./audio/loudness";
 import { LOOP_TRACK_ID, LoopPlayer, type TrackInfo } from "./audio/LoopPlayer";
 import { recordLayer } from "./audio/recordLayer";
 import { RecordingCancelledError, TakeRecorder } from "./audio/TakeRecorder";
@@ -113,6 +114,7 @@ export function App({ loop }: { loop: LoopInfo }) {
       .then(async (buffer) => {
         if (cancelled) return;
         const newPlayer = new LoopPlayer(context, buffer, loop.title);
+        newPlayer.setLoudnessGain(LOOP_TRACK_ID, loudnessGain(loop.loudnessLufs));
 
         const click = context.createBuffer(1, newPlayer.loopFrames, context.sampleRate);
         const clickSamples = makeClickSamples(

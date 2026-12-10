@@ -163,6 +163,18 @@ describe("LoopPlayer", () => {
     expect(loopGain?.mock.calls.map((call) => call[0])).toEqual([0.5, 0, 0.5]);
   });
 
+  it("multiplies the volume by the loudness-matching gain", () => {
+    const { gains, player } = makePlayer();
+    const loopGain = gains[0]?.gain.setTargetAtTime;
+
+    player.setLoudnessGain(LOOP_TRACK_ID, 0.5);
+    player.setVolume(LOOP_TRACK_ID, 0.8);
+    player.setMuted(LOOP_TRACK_ID, true);
+
+    expect(loopGain?.mock.calls.map((call) => call[0])).toEqual([0.5, 0.4, 0]);
+    expect(player.getTracks()[0]?.volume).toBe(0.8);
+  });
+
   it("keeps volume between 0 and 1", () => {
     const { player } = makePlayer();
 

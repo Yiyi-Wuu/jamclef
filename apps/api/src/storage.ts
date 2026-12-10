@@ -5,8 +5,10 @@
 // signed upload link, the browser sends the file straight to storage, and the
 // API later checks that the file arrived before saving the layer.
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   NotFound,
   PutObjectCommand,
   S3Client,
@@ -117,6 +119,48 @@ export async function writeFile(
       ContentType: contentType,
     }),
   );
+}
+
+/** One stored file, as listed. */
+export interface StoredFile {
+  key: string;
+  lastModified: Date;
+}
+
+/** Every file whose key starts with `prefix`, a page of up to 1000 at a time. */
+export async function* listFiles(storage: Storage, prefix: string): AsyncGenerator<StoredFile[]> {
+  let token: string | undefined;
+  do {
+    const page = await storage.client.send(
+      new ListObjectsV2Command({
+        Bucket: storage.bucket,
+        Prefix: prefix,
+        ContinuationToken: token,
+      }),
+    );
+    yield (page.Contents ?? []).flatMap((item) =>
+      item.Key && item.LastModified ? [{ key: item.Key, lastModified: item.LastModified }] : [],
+    );
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+}
+
+/** Deletes the files at `keys`. Keys with no file are skipped. */
+export async function deleteFiles(storage: Storage, keys: string[]): Promise<void> {
+  // S3 deletes at most 1000 files per request.
+  for (let i = 0; i < keys.length; i += 1000) {
+    const batch = keys.slice(i, i + 1000);
+    const result = await storage.client.send(
+      new DeleteObjectsCommand({
+        Bucket: storage.bucket,
+        Delete: { Objects: batch.map((key) => ({ Key: key })), Quiet: true },
+      }),
+    );
+    const failed = result.Errors ?? [];
+    if (failed.length > 0) {
+      throw new Error(`Couldn't delete ${failed.length} file(s): ${failed[0]?.Message ?? ""}`);
+    }
+  }
 }
 
 /**

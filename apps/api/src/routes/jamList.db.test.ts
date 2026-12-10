@@ -193,3 +193,20 @@ describe("GET /jams", () => {
     expect(second.nextCursor).toBeNull();
   });
 });
+
+describe("waveform previews", () => {
+  it("sends the loop's waveform once it's processed, and null before", async () => {
+    const processed = await jam(owner.user.id, "Processed", 1);
+    await jam(owner.user.id, "Waiting", 0);
+    await db.audioFile.update({
+      where: { key: processed.audioKey },
+      data: { peaks: [0, 0.5, 1] },
+    });
+
+    const { jams } = jamListSchema.parse((await list("owner")).json());
+    expect(jams.map((summary) => [summary.title, summary.waveform])).toEqual([
+      ["Waiting", null],
+      ["Processed", [0, 0.5, 1]],
+    ]);
+  });
+});

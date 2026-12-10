@@ -13,6 +13,7 @@ function summary(overrides: Partial<JamSummary> = {}): JamSummary {
     approvedLayers: 0,
     pendingLayers: 0,
     declinedLayers: 0,
+    waveform: null,
     createdAt: "2026-12-06T12:00:00.000Z",
     ...overrides,
   };
