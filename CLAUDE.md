@@ -12,7 +12,7 @@ A web app where musicians post a short loop (a "jam") and others record layers o
 
 - `apps/web`: React, Vite and TypeScript website (Web Audio, AudioWorklet)
 - `apps/api`: Fastify API server
-- `apps/worker`: background audio jobs (BullMQ and FFmpeg, later)
+- `apps/worker`: background audio jobs (BullMQ and FFmpeg): checks uploads and makes FLAC copies
 - `packages/shared`: Zod schemas and types used by all three
 
 ## Commands

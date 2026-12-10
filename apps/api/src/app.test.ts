@@ -4,7 +4,7 @@ import { buildApp } from "./app";
 import type { Auth } from "./auth";
 import type { Db } from "./db";
 import { RATE_LIMITS } from "./rateLimits";
-import { fakeAudioStore } from "./test/helpers";
+import { fakeAudioJobs, fakeAudioStore } from "./test/helpers";
 
 /**
  * These routes don't touch the database, so an empty stand-in is enough.
@@ -14,7 +14,7 @@ function fakeDeps() {
   const auth = {
     api: { getSession: async () => ({ user: { id: "user-1", name: "Ada" } }) },
   } as unknown as Auth;
-  return { db: {} as Db, audio: fakeAudioStore().store, auth };
+  return { db: {} as Db, audio: fakeAudioStore().store, auth, jobs: fakeAudioJobs().jobs };
 }
 
 describe("GET /health", () => {

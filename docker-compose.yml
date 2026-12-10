@@ -1,5 +1,5 @@
 # Local development services. Production uses hosted versions instead
-# (Neon for Postgres, Upstash for Redis, Cloudflare R2 for files).
+# (Neon for Postgres, Redis Cloud for Redis, Cloudflare R2 for files).
 #
 # Start:  npm run services:up
 # Stop:   npm run services:down
@@ -30,7 +30,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # Job queue storage for the worker (used from Milestone 5).
+  # Job queue storage: the API adds audio jobs and the worker takes them (BullMQ).
   redis:
     image: redis:8.8-alpine
     # --appendonly yes saves queued jobs to disk, so a restart doesn't lose them.

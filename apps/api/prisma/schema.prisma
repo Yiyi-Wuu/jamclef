@@ -22,6 +22,35 @@ enum LayerStatus {
   declined
 }
 
+// waiting: uploaded, not processed yet. ready: checked and converted to FLAC.
+// failed: not a usable WAV file, or processing kept failing.
+enum AudioStatus {
+  waiting
+  ready
+  failed
+}
+
+// One uploaded WAV file and what the worker made from it. Jams and layers
+// point at it by its storage key. See apps/worker.
+model AudioFile {
+  key             String      @id
+  status          AudioStatus @default(waiting)
+  // The lossless FLAC copy the website loads when the file is ready.
+  flacKey         String?
+  durationSeconds Float?
+  sampleRate      Int?
+  channels        Int?
+  // Why processing failed, for debugging. Not shown to users.
+  error           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  jams            Jam[]
+  layers          Layer[]
+
+  // The sweep finds files left waiting, oldest first.
+  @@index([status, createdAt])
+}
+
 // A loop with a title and tempo. See packages/shared/src/jam.ts.
 model Jam {
   id          String    @id @default(uuid()) @db.Uuid()
@@ -32,6 +61,7 @@ model Jam {
   createdAt   DateTime  @default(now())
   layers      Layer[]
   audioKey    String
+  audio       AudioFile @relation(fields: [audioKey], references: [key])
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   // Listed on the Explore page. Otherwise only people with the link find it.
@@ -61,6 +91,7 @@ model Layer {
   trimEnd    Float
   audioStart Float
   audioKey   String
+  audio      AudioFile   @relation(fields: [audioKey], references: [key])
   // Mix order. Layers saved together share a createdAt, so this keeps their order.
   position   Int         @default(0)
   authorId   String

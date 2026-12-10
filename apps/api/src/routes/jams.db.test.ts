@@ -4,7 +4,15 @@ import { randomUUID } from "node:crypto";
 import { audioKeySchema, jamSchema, layerSchema } from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, signedInUser, testAuth, testDb } from "../test/helpers";
+import {
+  audioFile,
+  fakeAudioJobs,
+  fakeAudioStore,
+  resetDb,
+  signedInUser,
+  testAuth,
+  testDb,
+} from "../test/helpers";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
@@ -12,6 +20,7 @@ const MIX = { volume: 0.8, muted: false, offset: 0, trimStart: 0, trimEnd: 8, au
 
 const db = testDb();
 let audio: ReturnType<typeof fakeAudioStore>;
+let queue: ReturnType<typeof fakeAudioJobs>["state"];
 let app: ReturnType<typeof buildApp>;
 /** Signed in as the person who saves the jams in these tests. */
 let owner: Awaited<ReturnType<typeof signedInUser>>;
@@ -21,7 +30,9 @@ let guest: Awaited<ReturnType<typeof signedInUser>>;
 beforeEach(async () => {
   await resetDb(db);
   audio = fakeAudioStore();
-  app = buildApp({ db, audio: audio.store, auth: testAuth(db) });
+  const jobs = fakeAudioJobs();
+  queue = jobs.state;
+  app = buildApp({ db, audio: audio.store, auth: testAuth(db), jobs: jobs.jobs });
   owner = await signedInUser(db, "Ada");
   guest = await signedInUser(db, "Ben");
 });
@@ -286,7 +297,7 @@ describe("GET /jams/:id", () => {
           jamId,
           name,
           kind: "take",
-          audioKey: uploaded(),
+          audioKey: await audioFile(db, uploaded()),
           createdAt,
           authorId: owner.user.id,
           status: "approved",
@@ -431,5 +442,73 @@ describe("PATCH /jams/:id", () => {
 
   it("says when the jam doesn't exist", async () => {
     expect((await setPublic(randomUUID(), true)).statusCode).toBe(404);
+  });
+});
+
+describe("audio processing", () => {
+  it("records each new file as waiting and queues it", async () => {
+    const loop = uploaded();
+    const drums = newLayer("Drums");
+    const res = await postJam({ audioKey: loop, layers: [drums] });
+
+    expect(res.statusCode).toBe(201);
+    expect(queue.queued).toEqual([loop, drums.audioKey]);
+    const files = await db.audioFile.findMany({ orderBy: { key: "asc" } });
+    expect(files.map((file) => [file.key, file.status])).toEqual(
+      [loop, drums.audioKey].sort().map((key) => [key, "waiting"]),
+    );
+  });
+
+  it("queues a layer added later", async () => {
+    const jamId = await savedJamId();
+    const layer = newLayer("Bass");
+    expect((await postLayer(jamId, layer, guest.cookie)).statusCode).toBe(201);
+    expect(queue.queued.at(-1)).toBe(layer.audioKey);
+  });
+
+  it("still saves when the queue is down, leaving the file waiting for the sweep", async () => {
+    queue.failing = true;
+    const loop = uploaded();
+    const res = await postJam({ audioKey: loop });
+
+    expect(res.statusCode).toBe(201);
+    expect(await db.audioFile.findUnique({ where: { key: loop } })).toMatchObject({
+      status: "waiting",
+    });
+  });
+
+  it("gives no FLAC link until the worker has made one", async () => {
+    const res = await postJam({ layers: [newLayer("Drums")] });
+    const jam = jamSchema.parse(res.json());
+    expect(jam.flacUrl).toBeNull();
+    expect(jam.layers[0]?.flacUrl).toBeNull();
+  });
+
+  it("links to the FLAC copy once it's ready", async () => {
+    const loop = uploaded();
+    const jamId = jamSchema.parse((await postJam({ audioKey: loop })).json()).id;
+    const flacKey = loop.replace(/\.wav$/, ".flac");
+    await db.audioFile.update({ where: { key: loop }, data: { status: "ready", flacKey } });
+
+    const jam = jamSchema.parse((await getJam(jamId, owner.cookie)).json());
+    expect(jam.flacUrl).toBe(`http://storage.test/${flacKey}`);
+    expect(jam.audioUrl).toBe(`http://storage.test/${loop}`);
+  });
+
+  it("keeps using the WAV when processing failed", async () => {
+    const loop = uploaded();
+    const jamId = jamSchema.parse((await postJam({ audioKey: loop })).json()).id;
+    await db.audioFile.update({ where: { key: loop }, data: { status: "failed" } });
+
+    expect(jamSchema.parse((await getJam(jamId, owner.cookie)).json()).flacUrl).toBeNull();
+  });
+
+  it("doesn't save the jam's file rows when the jam can't be saved", async () => {
+    const res = await postJam({
+      layers: [newLayer("Drums", { audioKey: `audio/${randomUUID()}.wav` })],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(await db.audioFile.count()).toBe(0);
+    expect(queue.queued).toEqual([]);
   });
 });

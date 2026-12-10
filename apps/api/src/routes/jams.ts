@@ -12,6 +12,8 @@
 // its owner and moderators.
 //
 // Saving needs a signed-in user; loading doesn't, so share links work for anyone.
+// Each saved audio file also gets an AudioFile row and a job for the worker,
+// which makes a smaller FLAC copy (see audioJobs.ts).
 // Each route lists its schemas, so Fastify rejects bad requests with a 400
 // before the handler runs. Handlers send `{ error }` for other problems.
 import {
@@ -34,7 +36,13 @@ import { z } from "zod";
 import { isAdmin, requireViewer, viewerOf } from "../auth";
 import { RATE_LIMITS } from "../rateLimits";
 import type { AppDeps } from "../app";
-import type { Jam as JamRow, Layer as LayerRow, Prisma } from "../generated/prisma/client";
+import type { AudioJobs } from "../audioJobs";
+import type {
+  AudioFile,
+  Jam as JamRow,
+  Layer as LayerRow,
+  Prisma,
+} from "../generated/prisma/client";
 import type { AudioStore } from "../storage";
 
 const jamParamsSchema = z.object({ id: z.uuid() });
@@ -47,6 +55,34 @@ const LAYER_ORDER = [{ position: "asc" as const }, { createdAt: "asc" as const }
 
 /** The name and id of whoever made a jam or layer. */
 const PERSON = { select: { id: true, name: true } };
+
+/** What toLayer and toJam need to know about an audio file. */
+const AUDIO = { select: { status: true, flacKey: true } };
+
+/** A layer row with what toLayer needs. */
+const LAYER_INCLUDE = { author: PERSON, audio: AUDIO };
+
+/** Rows for audio files the database hasn't seen yet. Run inside the save's transaction. */
+async function recordAudioFiles(tx: Prisma.TransactionClient, keys: string[]): Promise<void> {
+  await tx.audioFile.createMany({ data: keys.map((key) => ({ key })), skipDuplicates: true });
+}
+
+/**
+ * Asks the worker to process the files. A failure here is logged, not
+ * returned: the save already succeeded, and the worker's sweep will find the
+ * waiting files later.
+ */
+async function queueAudio(
+  jobs: AudioJobs,
+  keys: string[],
+  log: { error: (obj: object, msg: string) => void },
+): Promise<void> {
+  try {
+    await jobs.enqueue(keys);
+  } catch (error) {
+    log.error({ err: error, keys }, "couldn't queue audio processing; the sweep will retry");
+  }
+}
 
 /**
  * Which layers someone may see: approved layers for everyone, pending ones
@@ -63,7 +99,7 @@ function visibleTo(viewerId: string | null): Prisma.LayerWhereInput {
   };
 }
 
-export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
+export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyncZod {
   return async (app) => {
     app.post(
       "/audio-uploads",
@@ -104,31 +140,37 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
             return reply.code(400).send({ error: `${layer.name}: audio hasn't been uploaded.` });
           }
         }
-        // A nested create saves the jam and its layers in one transaction.
+        // One transaction saves the audio file rows, the jam and its layers.
         // The owner's own layers join the mix straight away.
-        const row = await db.jam.create({
-          data: {
-            title,
-            ...timing,
-            audioKey,
-            ownerId: viewer.id,
-            layers: {
-              create: layers.map(({ name, kind, audioKey, mix }, position) => ({
-                name,
-                kind,
-                audioKey,
-                position,
-                authorId: viewer.id,
-                status: "approved" as const,
-                ...mix,
-              })),
+        const keys = [audioKey, ...layers.map((layer) => layer.audioKey)];
+        const row = await db.$transaction(async (tx) => {
+          await recordAudioFiles(tx, keys);
+          return tx.jam.create({
+            data: {
+              title,
+              ...timing,
+              audioKey,
+              ownerId: viewer.id,
+              layers: {
+                create: layers.map(({ name, kind, audioKey, mix }, position) => ({
+                  name,
+                  kind,
+                  audioKey,
+                  position,
+                  authorId: viewer.id,
+                  status: "approved" as const,
+                  ...mix,
+                })),
+              },
             },
-          },
-          include: {
-            owner: PERSON,
-            layers: { orderBy: LAYER_ORDER, include: { author: PERSON } },
-          },
+            include: {
+              owner: PERSON,
+              audio: AUDIO,
+              layers: { orderBy: LAYER_ORDER, include: LAYER_INCLUDE },
+            },
+          });
         });
+        await queueAudio(jobs, keys, request.log);
         return reply.code(201).send(await toJam(row, audio));
       },
     );
@@ -166,19 +208,23 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
 
         // Counts pending and declined layers too, so positions never repeat.
         const position = await db.layer.count({ where: { jamId: jam.id } });
-        const row = await db.layer.create({
-          data: {
-            jamId: jam.id,
-            name,
-            kind,
-            audioKey,
-            position,
-            authorId: viewer.id,
-            status: viewer.id === jam.ownerId ? "approved" : "pending",
-            ...mix,
-          },
-          include: { author: PERSON },
+        const row = await db.$transaction(async (tx) => {
+          await recordAudioFiles(tx, [audioKey]);
+          return tx.layer.create({
+            data: {
+              jamId: jam.id,
+              name,
+              kind,
+              audioKey,
+              position,
+              authorId: viewer.id,
+              status: viewer.id === jam.ownerId ? "approved" : "pending",
+              ...mix,
+            },
+            include: LAYER_INCLUDE,
+          });
         });
+        await queueAudio(jobs, [audioKey], request.log);
         return reply.code(201).send(await toLayer(row, audio));
       },
     );
@@ -209,10 +255,11 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
           data: { isPublic: request.body.isPublic },
           include: {
             owner: PERSON,
+            audio: AUDIO,
             layers: {
               where: visibleTo(viewer.id),
               orderBy: LAYER_ORDER,
-              include: { author: PERSON },
+              include: LAYER_INCLUDE,
             },
           },
         });
@@ -247,7 +294,7 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
         const row = await db.layer.update({
           where: { id: layer.id },
           data: { status: request.body.status },
-          include: { author: PERSON },
+          include: LAYER_INCLUDE,
         });
         return reply.send(await toLayer(row, audio));
       },
@@ -267,10 +314,11 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
           where: { id: request.params.id },
           include: {
             owner: PERSON,
+            audio: AUDIO,
             layers: {
               where: visibleTo(viewer?.id ?? null),
               orderBy: LAYER_ORDER,
-              include: { author: PERSON },
+              include: LAYER_INCLUDE,
             },
           },
         });
@@ -320,7 +368,13 @@ export function jamRoutes({ db, audio, auth }: AppDeps): FastifyPluginAsyncZod {
   };
 }
 
-type LayerWithAuthor = LayerRow & { author: Person };
+type AudioInfo = Pick<AudioFile, "status" | "flacKey">;
+type LayerWithAuthor = LayerRow & { author: Person; audio: AudioInfo };
+
+/** The FLAC copy's link once the worker has made it, otherwise null. */
+async function flacUrlOf(info: AudioInfo, audio: AudioStore): Promise<string | null> {
+  return info.status === "ready" && info.flacKey ? audio.downloadUrl(info.flacKey) : null;
+}
 
 /** Turns a database row into the API's layer shape, with a download link. */
 export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<Layer> {
@@ -338,6 +392,7 @@ export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<
       audioStart: row.audioStart,
     },
     audioUrl: await audio.downloadUrl(row.audioKey),
+    flacUrl: await flacUrlOf(row.audio, audio),
     status: row.status,
     author: row.author,
     createdAt: row.createdAt.toISOString(),
@@ -346,7 +401,7 @@ export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<
 
 /** Turns a jam row and its layer rows into the API's jam shape. */
 export async function toJam(
-  row: JamRow & { owner: Person; layers: LayerWithAuthor[] },
+  row: JamRow & { owner: Person; audio: AudioInfo; layers: LayerWithAuthor[] },
   audio: AudioStore,
 ): Promise<Jam> {
   return {
@@ -357,6 +412,7 @@ export async function toJam(
     isHidden: row.hiddenAt !== null,
     timing: { bpm: row.bpm, beatsPerBar: row.beatsPerBar, bars: row.bars },
     audioUrl: await audio.downloadUrl(row.audioKey),
+    flacUrl: await flacUrlOf(row.audio, audio),
     layers: await Promise.all(row.layers.map((layer) => toLayer(layer, audio))),
     createdAt: row.createdAt.toISOString(),
   };

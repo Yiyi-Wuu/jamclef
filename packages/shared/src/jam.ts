@@ -117,7 +117,8 @@ export type Person = z.infer<typeof personSchema>;
 
 /**
  * A saved layer, as the API returns it. `audioUrl` is a short-lived link for
- * downloading its audio.
+ * downloading its WAV audio. `flacUrl` links to the smaller, lossless FLAC
+ * copy once the worker has made it, and is null until then.
  */
 export const layerSchema = z.object({
   id: z.uuid(),
@@ -126,6 +127,7 @@ export const layerSchema = z.object({
   kind: layerKindSchema,
   mix: layerMixSchema,
   audioUrl: z.url(),
+  flacUrl: z.url().nullable(),
   status: layerStatusSchema,
   author: personSchema,
   createdAt: z.iso.datetime(),
@@ -147,6 +149,8 @@ export const jamSchema = z.object({
   isHidden: z.boolean(),
   timing: loopTimingSchema,
   audioUrl: z.url(),
+  /** The loop's FLAC copy, like a layer's `flacUrl`. */
+  flacUrl: z.url().nullable(),
   layers: z.array(layerSchema),
   createdAt: z.iso.datetime(),
 });

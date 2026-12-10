@@ -6,6 +6,7 @@ import { testUtils } from "better-auth/plugins";
 import { createAuth } from "../auth";
 import { createDb } from "../db";
 import type { Db } from "../db";
+import type { AudioJobs } from "../audioJobs";
 import type { AudioStore } from "../storage";
 
 /** Connects to the test database (only in `npm run test:db`). */
@@ -15,7 +16,7 @@ export function testDb(): Db {
 
 /** Deletes every row, so each test starts from an empty database. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "Session", "Account", "Verification", "User"`;
+  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
 }
 
 /**
@@ -31,6 +32,27 @@ export function fakeAudioStore() {
     size: async (key) => files.get(key) ?? null,
   };
   return { files, store };
+}
+
+/**
+ * A queue kept in memory. `queued` lists every key added, in order. Set
+ * `failing` to make enqueue throw, as if Redis were down.
+ */
+export function fakeAudioJobs() {
+  const state = { queued: [] as string[], failing: false };
+  const jobs: AudioJobs = {
+    enqueue: async (keys) => {
+      if (state.failing) throw new Error("Redis is down");
+      state.queued.push(...keys);
+    },
+  };
+  return { state, jobs };
+}
+
+/** Adds an AudioFile row, for tests that save jams or layers straight to the database. */
+export async function audioFile(db: Db, key = `audio/${randomUUID()}.wav`): Promise<string> {
+  await db.audioFile.create({ data: { key } });
+  return key;
 }
 
 export const TEST_SITE_URL = "http://localhost:5173";

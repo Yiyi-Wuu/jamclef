@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { jamListSchema, jamSchema, meSchema, reportedJamListSchema } from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, signedInUser, testAuth, testDb } from "../test/helpers";
+import {
+  audioFile,
+  fakeAudioJobs,
+  fakeAudioStore,
+  resetDb,
+  signedInUser,
+  testAuth,
+  testDb,
+} from "../test/helpers";
 
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
 
@@ -15,7 +23,12 @@ let moderator: Awaited<ReturnType<typeof signedInUser>>;
 
 beforeEach(async () => {
   await resetDb(db);
-  app = buildApp({ db, audio: fakeAudioStore().store, auth: testAuth(db) });
+  app = buildApp({
+    db,
+    audio: fakeAudioStore().store,
+    auth: testAuth(db),
+    jobs: fakeAudioJobs().jobs,
+  });
   owner = await signedInUser(db, "Ada");
   visitor = await signedInUser(db, "Ben");
   moderator = await signedInUser(db, "Mo");
@@ -36,7 +49,7 @@ async function publicJam(title = "Groove") {
       title,
       ownerId: owner.user.id,
       isPublic: true,
-      audioKey: `audio/${randomUUID()}.wav`,
+      audioKey: await audioFile(db),
       ...TIMING,
     },
   });

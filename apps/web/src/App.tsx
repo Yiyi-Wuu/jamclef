@@ -5,7 +5,7 @@ import { authClient } from "./api/authClient";
 import { reviewLayer, updateJam } from "./api/jamApi";
 import { makeClickSamples } from "./audio/click";
 import { wrapTime } from "./audio/layerOffset";
-import { loadAudio } from "./audio/loadAudio";
+import { loadSavedAudio } from "./audio/loadAudio";
 import { LOOP_TRACK_ID, LoopPlayer, type TrackInfo } from "./audio/LoopPlayer";
 import { recordLayer } from "./audio/recordLayer";
 import { RecordingCancelledError, TakeRecorder } from "./audio/TakeRecorder";
@@ -109,7 +109,7 @@ export function App({ loop }: { loop: LoopInfo }) {
     const context = new AudioContext();
     let cancelled = false;
 
-    loadAudio(context, loop.url)
+    loadSavedAudio(context, { audioUrl: loop.url, flacUrl: loop.flacUrl ?? null })
       .then(async (buffer) => {
         if (cancelled) return;
         const newPlayer = new LoopPlayer(context, buffer, loop.title);

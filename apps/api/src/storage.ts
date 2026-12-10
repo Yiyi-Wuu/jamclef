@@ -93,6 +93,32 @@ export async function createDownloadUrl(storage: Storage, key: string): Promise<
   return getSignedUrl(storage.client, command, { expiresIn: DOWNLOAD_URL_SECONDS });
 }
 
+/** The whole file at `key`. */
+export async function readFile(storage: Storage, key: string): Promise<Uint8Array> {
+  const result = await storage.client.send(
+    new GetObjectCommand({ Bucket: storage.bucket, Key: key }),
+  );
+  if (!result.Body) throw new Error(`${key} is empty`);
+  return result.Body.transformToByteArray();
+}
+
+/** Stores `bytes` at `key`, replacing any file already there. */
+export async function writeFile(
+  storage: Storage,
+  key: string,
+  bytes: Uint8Array,
+  contentType: string,
+): Promise<void> {
+  await storage.client.send(
+    new PutObjectCommand({
+      Bucket: storage.bucket,
+      Key: key,
+      Body: bytes,
+      ContentType: contentType,
+    }),
+  );
+}
+
 /**
  * Everything the routes need from storage. Routes depend on this instead of
  * on S3 directly, so tests can pass an in-memory version.

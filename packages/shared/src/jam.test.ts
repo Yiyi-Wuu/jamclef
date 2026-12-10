@@ -119,6 +119,7 @@ describe("jamSchema", () => {
       isHidden: false,
       timing: TIMING,
       audioUrl: AUDIO_URL,
+      flacUrl: null,
       createdAt: "2026-12-03T10:00:00.000Z",
       layers: [
         {
@@ -128,6 +129,7 @@ describe("jamSchema", () => {
           kind: "take",
           mix: MIX,
           audioUrl: AUDIO_URL,
+          flacUrl: AUDIO_URL,
           status: "pending",
           author: { id: "user-2", name: "Ben" },
           createdAt: "2026-12-03T10:05:00.000Z",

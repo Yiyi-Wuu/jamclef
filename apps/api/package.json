@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./db": "./src/db.ts",
+    "./storage": "./src/storage.ts",
+    "./audioJobs": "./src/audioJobs.ts"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "typecheck": "prisma generate && tsc --noEmit",
@@ -21,8 +26,10 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "better-auth": "^1.7.29",
+    "bullmq": "^6.7.13",
     "fastify": "^5.12.8",
-    "fastify-type-provider-zod": "^7.0.0"
+    "fastify-type-provider-zod": "^7.0.0",
+    "ioredis": "^6.1.1"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

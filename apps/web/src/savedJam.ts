@@ -5,7 +5,7 @@ import type { Layer, LayerMix } from "@jamclef/shared";
 import { addLayer, createJam, uploadAudio } from "./api/jamApi";
 import { createLayerBuffer } from "./audio/layerBuffer";
 import { wrapTime } from "./audio/layerOffset";
-import { loadAudio } from "./audio/loadAudio";
+import { loadSavedAudio } from "./audio/loadAudio";
 import { LOOP_TRACK_ID } from "./audio/LoopPlayer";
 import type { LoopPlayer, TrackInfo } from "./audio/LoopPlayer";
 import type { LoopTiming } from "./audio/timing";
@@ -144,7 +144,7 @@ export function savedTrackId(layerId: string): string {
 export async function restoreLayers(player: LoopPlayer, layers: Layer[]): Promise<void> {
   const context = player.audioContext;
   const decoded = await Promise.all(
-    layers.map(async (layer) => mixToMono(channelsOf(await loadAudio(context, layer.audioUrl)))),
+    layers.map(async (layer) => mixToMono(channelsOf(await loadSavedAudio(context, layer)))),
   );
 
   layers.forEach((layer, i) => {

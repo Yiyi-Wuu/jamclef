@@ -1,9 +1,16 @@
 // The home page's list of jams, against a real Postgres (`npm run test:db`).
-import { randomUUID } from "node:crypto";
 import { JAM_PAGE_SIZE, jamListSchema } from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
-import { fakeAudioStore, resetDb, signedInUser, testAuth, testDb } from "../test/helpers";
+import {
+  audioFile,
+  fakeAudioJobs,
+  fakeAudioStore,
+  resetDb,
+  signedInUser,
+  testAuth,
+  testDb,
+} from "../test/helpers";
 
 const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
 const MIX = { volume: 1, muted: false, offset: 0, trimStart: 0, trimEnd: 8, audioStart: 0 };
@@ -15,7 +22,12 @@ let guest: Awaited<ReturnType<typeof signedInUser>>;
 
 beforeEach(async () => {
   await resetDb(db);
-  app = buildApp({ db, audio: fakeAudioStore().store, auth: testAuth(db) });
+  app = buildApp({
+    db,
+    audio: fakeAudioStore().store,
+    auth: testAuth(db),
+    jobs: fakeAudioJobs().jobs,
+  });
   owner = await signedInUser(db, "Ada");
   guest = await signedInUser(db, "Ben");
 });
@@ -36,7 +48,7 @@ async function jam(ownerId: string, title: string, minutesAgo = 0, isPublic = fa
       title,
       ownerId,
       isPublic,
-      audioKey: `audio/${randomUUID()}.wav`,
+      audioKey: await audioFile(db),
       createdAt,
       ...TIMING,
     },
@@ -45,7 +57,15 @@ async function jam(ownerId: string, title: string, minutesAgo = 0, isPublic = fa
 
 async function layer(jamId: string, authorId: string, status: "pending" | "approved" | "declined") {
   await db.layer.create({
-    data: { jamId, authorId, status, name: "Take", kind: "take", audioKey: "a", ...MIX },
+    data: {
+      jamId,
+      authorId,
+      status,
+      name: "Take",
+      kind: "take",
+      audioKey: await audioFile(db),
+      ...MIX,
+    },
   });
 }
 

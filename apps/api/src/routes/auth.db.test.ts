@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
 import {
+  fakeAudioJobs,
   fakeAudioStore,
   resetDb,
   signedInUser,
@@ -16,7 +17,12 @@ let app: ReturnType<typeof buildApp>;
 
 beforeEach(async () => {
   await resetDb(db);
-  app = buildApp({ db, audio: fakeAudioStore().store, auth: testAuth(db) });
+  app = buildApp({
+    db,
+    audio: fakeAudioStore().store,
+    auth: testAuth(db),
+    jobs: fakeAudioJobs().jobs,
+  });
 });
 
 afterEach(async () => {

@@ -66,10 +66,17 @@ function fakeNetwork() {
           isPublic: false,
           isHidden: false,
           audioUrl: "http://storage.test/a",
+          flacUrl: null,
         };
         return reply({ ...jam, layers: [], createdAt: now }, 201);
       }
-      const layer = { id: JAM_ID, jamId: JAM_ID, ...body, audioUrl: "http://storage.test/b" };
+      const layer = {
+        id: JAM_ID,
+        jamId: JAM_ID,
+        ...body,
+        audioUrl: "http://storage.test/b",
+        flacUrl: null,
+      };
       return reply({ ...layer, status: "approved", author: me, createdAt: now }, 201);
     }),
   );

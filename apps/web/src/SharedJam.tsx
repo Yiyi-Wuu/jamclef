@@ -22,6 +22,7 @@ export function SharedJam({ jamId }: { jamId: string }) {
           loop: {
             title: jam.title,
             url: jam.audioUrl,
+            flacUrl: jam.flacUrl,
             timing: jam.timing,
             jamId: jam.id,
             ownerId: jam.owner.id,

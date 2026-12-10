@@ -4,6 +4,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import type { ErrorResponse, HealthResponse } from "@jamclef/shared";
+import type { AudioJobs } from "./audioJobs";
 import type { Auth } from "./auth";
 import type { Db } from "./db";
 import type { AudioStore } from "./storage";
@@ -13,11 +14,12 @@ import { jamListRoutes } from "./routes/jamList";
 import { jamRoutes } from "./routes/jams";
 import { moderationRoutes } from "./routes/moderation";
 
-/** What the routes need from outside: the database, audio storage and sign-in. */
+/** What the routes need from outside: the database, audio storage, sign-in and the job queue. */
 export interface AppDeps {
   db: Db;
   audio: AudioStore;
   auth: Auth;
+  jobs: AudioJobs;
 }
 
 export function buildApp(deps: AppDeps) {
