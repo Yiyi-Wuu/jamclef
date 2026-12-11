@@ -1,5 +1,6 @@
-// Setting up a new jam: its title, tempo and length, and what the loop
-// starts as. Then the normal editor opens with that loop.
+// Setting up a new jam: its title, tempo and length, what the loop starts
+// as, and an optional cover picture. Then the normal editor opens with that
+// loop. Nothing is uploaded until the jam is saved there.
 import { useEffect, useRef, useState } from "react";
 import { loopTimingSchema, MAX_TITLE_LENGTH } from "@jamclef/shared";
 import { App } from "./App";
@@ -9,6 +10,7 @@ import type { LoopTiming } from "./audio/timing";
 import { MAX_UPLOAD_BYTES } from "./audio/uploadLayer";
 import { channelsOf, encodeWav } from "./audio/wav";
 import { TopBar } from "./components/TopBar";
+import { makeCover } from "./cover/makeCover";
 import type { LoopInfo } from "./loops";
 
 type Source = "beat" | "empty" | "upload";
@@ -52,6 +54,8 @@ export function NewJam() {
   const [error, setError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [loop, setLoop] = useState<LoopInfo | null>(null);
+  const [cover, setCover] = useState<{ blob: Blob; url: string } | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
   const previewRef = useRef<AudioContext | null>(null);
 
   const timing = { bpm, beatsPerBar, bars };
@@ -84,6 +88,24 @@ export function NewJam() {
     setPreviewing(true);
   }
 
+  /** Crops and shrinks the picked picture right away, so the preview shows the real cover. */
+  async function pickCover(file: File | undefined) {
+    setCoverError(null);
+    if (!file) return;
+    try {
+      const blob = await makeCover(file);
+      if (cover) URL.revokeObjectURL(cover.url);
+      setCover({ blob, url: URL.createObjectURL(blob) });
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function removeCover() {
+    if (cover) URL.revokeObjectURL(cover.url);
+    setCover(null);
+  }
+
   async function start() {
     if (timingProblem) return;
     stopPreview();
@@ -92,7 +114,13 @@ export function NewJam() {
     try {
       const channels = await loopChannels(source, timing, seed, file);
       const url = URL.createObjectURL(encodeWav(channels, NEW_LOOP_SAMPLE_RATE));
-      setLoop({ title: title.trim() || "Untitled jam", url, timing });
+      setLoop({
+        title: title.trim() || "Untitled jam",
+        url,
+        timing,
+        coverUrl: cover?.url ?? null,
+        cover: cover?.blob ?? null,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -204,6 +232,39 @@ export function NewJam() {
             />
           </label>
         )}
+
+        <div className="field">
+          <span>Cover picture (optional)</span>
+          <div className="new-jam-cover">
+            {cover && <img className="jam-cover-image" src={cover.url} alt="Cover preview" />}
+            <div className="player-controls">
+              <label className="toggle-button">
+                {cover ? "Change picture" : "Choose picture"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => {
+                    void pickCover(event.target.files?.[0]);
+                    // Clear the picker so choosing the same file again still triggers a change.
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              {cover && (
+                <button type="button" className="toggle-button" onClick={removeCover}>
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+          <span className="source-hint">Cropped to a square from the middle.</span>
+          {coverError && (
+            <p className="player-status notice is-error" role="status">
+              {coverError}
+            </p>
+          )}
+        </div>
 
         {error && (
           <p className="player-status notice is-error" role="status">

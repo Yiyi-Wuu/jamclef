@@ -1,8 +1,8 @@
 // One list of jams with "Load more": the viewer's own, the ones they've
-// added layers to, or everyone's public jams.
+// added layers to, everyone's public jams, or the feed.
 import { useCallback, useEffect, useState } from "react";
 import type { JamListKind, JamSummary } from "@jamclef/shared";
-import { exploreJams, listJams } from "../api/jamApi";
+import { exploreJams, feedJams, listJams } from "../api/jamApi";
 import { jamPath } from "../jamPath";
 import { hasSound, MiniWaveform } from "./MiniWaveform";
 
@@ -30,7 +30,7 @@ export function jamDetails(jam: JamSummary, kind: JamListKind): string {
 
 /** What's going on with the layers, or null when there's nothing to say. */
 export function layerNews(jam: JamSummary, kind: JamListKind): string | null {
-  if (kind === "public") return plural(jam.approvedLayers, "layer");
+  if (kind === "public" || kind === "feed") return plural(jam.approvedLayers, "layer");
   if (kind === "owner") {
     const layers = plural(jam.approvedLayers, "layer");
     return jam.pendingLayers > 0 ? `${layers} · ${jam.pendingLayers} waiting for you` : layers;
@@ -57,7 +57,12 @@ export function JamSection({
   /** Adds a page of jams after the ones already shown (none for the first page). */
   const addPage = useCallback(
     (cursor?: string) =>
-      (kind === "public" ? exploreJams(cursor) : listJams(kind, cursor)).then(
+      (kind === "public"
+        ? exploreJams(cursor)
+        : kind === "feed"
+          ? feedJams(cursor)
+          : listJams(kind, cursor)
+      ).then(
         (page) =>
           (current: ListState): ListState => ({
             phase: "ready",
@@ -111,7 +116,10 @@ export function JamSection({
             const news = layerNews(jam, kind);
             return (
               <li key={jam.id}>
-                <a className="jam-card" href={jamPath(jam.id)}>
+                <a className={`jam-card${jam.coverUrl ? " has-cover" : ""}`} href={jamPath(jam.id)}>
+                  {jam.coverUrl && (
+                    <img className="jam-card-cover" src={jam.coverUrl} alt="" loading="lazy" />
+                  )}
                   <span className="jam-card-title">{jam.title}</span>
                   {hasSound(jam.waveform) && <MiniWaveform peaks={jam.waveform} />}
                   <span className="jam-card-details">{jamDetails(jam, kind)}</span>

@@ -6,7 +6,10 @@
 // server that the website doesn't expect fails loudly here.
 import {
   audioUploadResponseSchema,
+  coverUploadResponseSchema,
+  followStatusSchema,
   errorResponseSchema,
+  hiddenJamListSchema,
   jamListSchema,
   meSchema,
   reportedJamListSchema,
@@ -20,6 +23,8 @@ import type {
   JamList,
   JamListQuery,
   CreateReportRequest,
+  FollowStatus,
+  HiddenJamList,
   Me,
   ModerateJamRequest,
   ReportedJamList,
@@ -78,6 +83,27 @@ export async function uploadAudio(wav: Blob): Promise<string> {
   return audioKey;
 }
 
+/** Uploads one cover picture (a JPEG) straight to storage and returns its coverKey. */
+export async function uploadCover(jpeg: Blob): Promise<string> {
+  const { coverKey, uploadUrl } = await postJson(
+    "/cover-uploads",
+    { byteSize: jpeg.size },
+    coverUploadResponseSchema,
+  );
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    body: jpeg,
+    headers: { "Content-Type": "image/jpeg" },
+  });
+  if (!response.ok) throw new Error(`Couldn't upload the picture (HTTP ${response.status})`);
+  return coverKey;
+}
+
+/** The jam's owner sets its cover picture, or removes it with null. */
+export function setCover(jamId: string, coverKey: string | null): Promise<Jam> {
+  return sendJson("PUT", `/jams/${jamId}/cover`, { coverKey }, jamSchema);
+}
+
 export function createJam(body: CreateJamRequest): Promise<Jam> {
   return postJson("/jams", body, jamSchema);
 }
@@ -111,6 +137,26 @@ export function exploreJams(cursor?: string): Promise<JamList> {
   return call(`/jams${query}`, { method: "GET" }, jamListSchema);
 }
 
+/** One page of public jams by people the signed-in user follows, newest first. */
+export function feedJams(cursor?: string): Promise<JamList> {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return call(`/feed${query}`, { method: "GET" }, jamListSchema);
+}
+
+/** Whether the viewer follows this user, and how many people do. */
+export function getFollowStatus(userId: string): Promise<FollowStatus> {
+  return call(`/users/${encodeURIComponent(userId)}/follow`, { method: "GET" }, followStatusSchema);
+}
+
+/** Follows or unfollows this user. */
+export function setFollowing(userId: string, following: boolean): Promise<void> {
+  return call(
+    `/users/${encodeURIComponent(userId)}/follow`,
+    { method: following ? "PUT" : "DELETE" },
+    NO_CONTENT,
+  );
+}
+
 /** The owner lists or unlists their jam on the Explore page. */
 export function updateJam(jamId: string, changes: UpdateJamRequest): Promise<Jam> {
   return sendJson("PATCH", `/jams/${jamId}`, changes, jamSchema);
@@ -132,6 +178,16 @@ export function reportJam(jamId: string, report: CreateReportRequest): Promise<v
 /** Moderators: jams with open reports, most reported first. */
 export function listReportedJams(): Promise<ReportedJamList> {
   return call("/admin/reports", { method: "GET" }, reportedJamListSchema);
+}
+
+/** Deletes the signed-in user's account, their jams and their layers. */
+export function deleteAccount(): Promise<void> {
+  return call("/me", { method: "DELETE" }, NO_CONTENT);
+}
+
+/** Moderators: jams that are hidden, to put back. */
+export function listHiddenJams(): Promise<HiddenJamList> {
+  return call("/admin/hidden-jams", { method: "GET" }, hiddenJamListSchema);
 }
 
 /** Moderators: hide a jam, dismiss its reports, or put it back. */

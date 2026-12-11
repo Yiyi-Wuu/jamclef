@@ -1,6 +1,12 @@
 // Reporting jams and the moderators' tools, against a real Postgres.
 import { randomUUID } from "node:crypto";
-import { jamListSchema, jamSchema, meSchema, reportedJamListSchema } from "@jamclef/shared";
+import {
+  hiddenJamListSchema,
+  jamListSchema,
+  jamSchema,
+  meSchema,
+  reportedJamListSchema,
+} from "@jamclef/shared";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app";
 import {
@@ -154,6 +160,37 @@ describe("GET /admin/reports", () => {
   });
 });
 
+describe("GET /admin/hidden-jams", () => {
+  function hiddenJams(cookie = moderator.cookie) {
+    return app.inject({ method: "GET", url: "/admin/hidden-jams", headers: { cookie } });
+  }
+
+  it("lists hidden jams, most recently hidden first", async () => {
+    const first = await publicJam("Hidden first");
+    const second = await publicJam("Hidden second");
+    await publicJam("Still up");
+    await moderate(first, "hide");
+    await moderate(second, "hide");
+
+    const res = await hiddenJams();
+    expect(res.statusCode).toBe(200);
+    const { jams } = hiddenJamListSchema.parse(res.json());
+    expect(jams.map((jam) => jam.title)).toEqual(["Hidden second", "Hidden first"]);
+    expect(jams[0]?.owner.name).toBe("Ada");
+  });
+
+  it("drops a jam once it's put back", async () => {
+    const jamId = await publicJam();
+    await moderate(jamId, "hide");
+    await moderate(jamId, "unhide");
+    expect(hiddenJamListSchema.parse((await hiddenJams()).json()).jams).toEqual([]);
+  });
+
+  it("is for moderators only", async () => {
+    expect((await hiddenJams(visitor.cookie)).statusCode).toBe(403);
+  });
+});
+
 describe("POST /admin/jams/:id/moderate", () => {
   it("hides a jam: gone from Explore and its link, except for its owner", async () => {
     const jamId = await publicJam();
@@ -211,6 +248,71 @@ describe("POST /admin/jams/:id/moderate", () => {
     expect((await moderate(jamId, "hide", visitor.cookie)).statusCode).toBe(403);
     expect((await moderate(jamId, "hide", owner.cookie)).statusCode).toBe(403);
     expect((await getJam(jamId)).statusCode).toBe(200);
+  });
+});
+
+describe("DELETE /me", () => {
+  async function layerOn(jamId: string, authorId: string) {
+    const layer = await db.layer.create({
+      data: {
+        jamId,
+        authorId,
+        name: "Bass",
+        kind: "take",
+        volume: 1,
+        offset: 0,
+        muted: false,
+        trimStart: 0,
+        trimEnd: 8,
+        audioStart: 0,
+        audioKey: await audioFile(db),
+      },
+    });
+    return layer.id;
+  }
+
+  function deleteMe(cookie?: string) {
+    return app.inject({ method: "DELETE", url: "/me", headers: cookie ? { cookie } : {} });
+  }
+
+  it("deletes the user with their jams, layers, reports and sessions", async () => {
+    const ownJam = await publicJam("Ada's jam");
+    const visitorOnOwn = await layerOn(ownJam, visitor.user.id);
+    const othersJam = await db.jam.create({
+      data: {
+        title: "Ben's jam",
+        ownerId: visitor.user.id,
+        audioKey: await audioFile(db),
+        ...TIMING,
+      },
+    });
+    const adaOnOthers = await layerOn(othersJam.id, owner.user.id);
+    const benOnOthers = await layerOn(othersJam.id, visitor.user.id);
+    await report(othersJam.id, owner.cookie);
+
+    const res = await deleteMe(owner.cookie);
+    expect(res.statusCode).toBe(204);
+
+    expect(await db.user.findUnique({ where: { id: owner.user.id } })).toBeNull();
+    expect(await db.session.count({ where: { userId: owner.user.id } })).toBe(0);
+    expect(await db.jam.findUnique({ where: { id: ownJam } })).toBeNull();
+    // Layers on the deleted jam go with it, even other people's.
+    expect(await db.layer.findUnique({ where: { id: visitorOnOwn } })).toBeNull();
+    expect(await db.layer.findUnique({ where: { id: adaOnOthers } })).toBeNull();
+    expect(await db.report.count()).toBe(0);
+    // Everyone else's things stay.
+    expect(await db.jam.findUnique({ where: { id: othersJam.id } })).not.toBeNull();
+    expect(await db.layer.findUnique({ where: { id: benOnOthers } })).not.toBeNull();
+  });
+
+  it("signs the user out: their cookie stops working", async () => {
+    await deleteMe(owner.cookie);
+    const res = await app.inject({ method: "GET", url: "/me", headers: { cookie: owner.cookie } });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("needs a signed-in user", async () => {
+    expect((await deleteMe()).statusCode).toBe(401);
   });
 });
 

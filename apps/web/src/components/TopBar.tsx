@@ -1,8 +1,8 @@
-// The bar at the top of every page: the JamClef name, the Explore and My jams
-// tabs, and the profile menu.
+// The bar at the top of every page: the JamClef name, the Explore, Feed and
+// My jams tabs, and the profile menu.
 import { AccountMenu } from "./AccountMenu";
 
-export type Tab = "explore" | "mine";
+export type Tab = "explore" | "feed" | "mine";
 
 interface TopBarProps {
   /** The tab for this page, if it's one of them. */
@@ -13,6 +13,7 @@ interface TopBarProps {
 
 const TABS: { tab: Tab; label: string; href: string }[] = [
   { tab: "explore", label: "Explore", href: "/explore" },
+  { tab: "feed", label: "Feed", href: "/feed" },
   { tab: "mine", label: "My jams", href: "/" },
 ];
 

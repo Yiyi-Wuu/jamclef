@@ -1023,3 +1023,76 @@ body {
   color: var(--text-muted);
   line-height: 1.6;
 }
+
+.delete-confirm {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+/* Cover pictures: square, next to the title on a jam's page and in its card. */
+.loop-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.jam-cover {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.jam-cover-image {
+  display: block;
+  width: 120px;
+  height: 120px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.jam-cover-image.is-empty {
+  border: 1px dashed var(--border);
+}
+
+.jam-cover-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jam-card.has-cover {
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 12px;
+}
+
+.jam-card.has-cover > * {
+  grid-column: 2;
+}
+
+.jam-card.has-cover > .jam-card-cover {
+  grid-column: 1;
+  grid-row: 1 / span 4;
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.new-jam-cover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.follow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}

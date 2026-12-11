@@ -121,6 +121,7 @@ describe("jamSchema", () => {
       audioUrl: AUDIO_URL,
       flacUrl: null,
       loudnessLufs: null,
+      coverUrl: null,
       createdAt: "2026-12-03T10:00:00.000Z",
       layers: [
         {

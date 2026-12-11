@@ -525,3 +525,106 @@ describe("loudness", () => {
     expect(jam.layers[0]?.loudnessLufs).toBe(-14.5);
   });
 });
+
+describe("cover pictures", () => {
+  /** The first bytes of every JPEG file, then some made-up picture data. */
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+  /** Pretends the browser finished uploading a cover picture, and returns its key. */
+  function uploadedCover(bytes = JPEG): string {
+    const key = `covers/${randomUUID()}.jpg`;
+    audio.contents.set(key, bytes);
+    return key;
+  }
+
+  function setCover(jamId: string, coverKey: string | null, cookie = owner.cookie) {
+    return app.inject({
+      method: "PUT",
+      url: `/jams/${jamId}/cover`,
+      headers: { cookie },
+      payload: { coverKey },
+    });
+  }
+
+  it("hands out a link for uploading a cover", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/cover-uploads",
+      headers: { cookie: owner.cookie },
+      payload: { byteSize: 150_000 },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().coverKey).toMatch(/^covers\/.+\.jpg$/);
+  });
+
+  it("refuses a cover over 2 MB", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/cover-uploads",
+      headers: { cookie: owner.cookie },
+      payload: { byteSize: 3 * 1024 * 1024 },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("sets the cover, and everyone sees it", async () => {
+    const jamId = await savedJamId();
+    const coverKey = uploadedCover();
+    const res = await setCover(jamId, coverKey);
+    expect(res.statusCode).toBe(200);
+    expect(jamSchema.parse(res.json()).coverUrl).toBe(`http://storage.test/${coverKey}`);
+    expect(jamSchema.parse((await getJam(jamId)).json()).coverUrl).toBe(
+      `http://storage.test/${coverKey}`,
+    );
+  });
+
+  it("removes the cover", async () => {
+    const jamId = await savedJamId();
+    await setCover(jamId, uploadedCover());
+    const res = await setCover(jamId, null);
+    expect(jamSchema.parse(res.json()).coverUrl).toBeNull();
+  });
+
+  it("refuses a picture that wasn't uploaded", async () => {
+    const jamId = await savedJamId();
+    const res = await setCover(jamId, `covers/${randomUUID()}.jpg`);
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("refuses a file that isn't a JPEG", async () => {
+    const jamId = await savedJamId();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const res = await setCover(jamId, uploadedCover(png));
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("refuses a key that isn't a cover", async () => {
+    const jamId = await savedJamId();
+    const res = await setCover(jamId, uploaded());
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("is for the jam's owner only", async () => {
+    const jamId = await savedJamId();
+    const res = await setCover(jamId, uploadedCover(), guest.cookie);
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe("a cover picture saved with a new jam", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+  it("saves the jam with its cover", async () => {
+    const coverKey = `covers/${randomUUID()}.jpg`;
+    audio.contents.set(coverKey, JPEG);
+    const res = await postJam({ coverKey });
+    expect(res.statusCode).toBe(201);
+    expect(jamSchema.parse(res.json()).coverUrl).toBe(`http://storage.test/${coverKey}`);
+  });
+
+  it("saves nothing when the cover wasn't uploaded", async () => {
+    const res = await postJam({ coverKey: `covers/${randomUUID()}.jpg` });
+    expect(res.statusCode).toBe(400);
+    expect(await db.jam.count()).toBe(0);
+  });
+});

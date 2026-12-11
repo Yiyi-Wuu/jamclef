@@ -10,6 +10,7 @@ import type { Db } from "./db";
 import type { AudioStore } from "./storage";
 import { RATE_LIMITS } from "./rateLimits";
 import { authRoutes } from "./routes/auth";
+import { followRoutes } from "./routes/follows";
 import { jamListRoutes } from "./routes/jamList";
 import { jamRoutes } from "./routes/jams";
 import { moderationRoutes } from "./routes/moderation";
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps) {
   app.register(jamRoutes(deps));
   app.register(jamListRoutes(deps));
   app.register(moderationRoutes(deps));
+  app.register(followRoutes(deps));
 
   return app;
 }

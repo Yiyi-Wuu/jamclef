@@ -210,3 +210,20 @@ describe("waveform previews", () => {
     ]);
   });
 });
+
+describe("cover pictures", () => {
+  it("sends a link to the cover, and null for a jam without one", async () => {
+    const withCover = await jam(owner.user.id, "With cover", 1);
+    await jam(owner.user.id, "Without", 0);
+    await db.jam.update({
+      where: { id: withCover.id },
+      data: { coverKey: "covers/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.jpg" },
+    });
+
+    const { jams } = jamListSchema.parse((await list("owner")).json());
+    expect(jams.map((summary) => [summary.title, summary.coverUrl])).toEqual([
+      ["Without", null],
+      ["With cover", "http://storage.test/covers/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.jpg"],
+    ]);
+  });
+});

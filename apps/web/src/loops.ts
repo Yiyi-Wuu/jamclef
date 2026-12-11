@@ -10,10 +10,15 @@ export interface LoopInfo {
   flacUrl?: string | null;
   /** The loop's measured loudness, for loudness matching. */
   loudnessLufs?: number | null;
+  /** The cover picture to show: a saved jam's, or one picked for a new jam. */
+  coverUrl?: string | null;
+  /** A new jam's cover picture, uploaded when the jam is saved. */
+  cover?: Blob | null;
   timing: LoopTiming;
   /** For a jam opened from a share link: its id, owner and saved layers. */
   jamId?: string;
   ownerId?: string;
+  ownerName?: string;
   isPublic?: boolean;
   isHidden?: boolean;
   layers?: Layer[];

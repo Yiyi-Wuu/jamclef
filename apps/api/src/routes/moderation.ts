@@ -1,10 +1,13 @@
 // The signed-in user's own details, and the moderators' tools.
 //
-//   GET  /me                          who's signed in, and whether they moderate
-//   GET  /admin/reports               jams with open reports, most reported first
-//   POST /admin/jams/:id/moderate     hide, dismiss or unhide a jam
+//   GET    /me                        who's signed in, and whether they moderate
+//   DELETE /me                        delete the signed-in user's account and everything they made
+//   GET    /admin/reports             jams with open reports, most reported first
+//   GET    /admin/hidden-jams         hidden jams, most recently hidden first
+//   POST   /admin/jams/:id/moderate   hide, dismiss or unhide a jam
 import {
   errorResponseSchema,
+  hiddenJamListSchema,
   meSchema,
   moderateJamRequestSchema,
   reportedJamListSchema,
@@ -16,6 +19,8 @@ import type { AppDeps } from "../app";
 
 /** Most reported jams the moderation page shows at once. */
 const REPORTED_JAMS_SHOWN = 50;
+/** Most hidden jams the moderation page shows at once. */
+const HIDDEN_JAMS_SHOWN = 50;
 
 const PERSON = { select: { id: true, name: true } };
 
@@ -27,6 +32,21 @@ export function moderationRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
       async (request) => {
         const viewer = await requireViewer(auth, request);
         return { ...viewer, isAdmin: await isAdmin(db, viewer) };
+      },
+    );
+
+    // Deleting the user row deletes everything linked to it in the same
+    // statement (onDelete: Cascade in schema.prisma): their jams with every
+    // layer on them, the layers they added to other people's jams, their
+    // reports, sessions and Google link. Their audio files are then unused,
+    // so the worker's cleanup deletes them from storage within a day.
+    app.delete(
+      "/me",
+      { schema: { response: { 204: z.null(), 401: errorResponseSchema } } },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        await db.user.delete({ where: { id: viewer.id } });
+        return reply.code(204).send(null);
       },
     );
 
@@ -71,6 +91,39 @@ export function moderationRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
               reporter: report.reporter,
               createdAt: report.createdAt.toISOString(),
             })),
+          })),
+        };
+      },
+    );
+
+    // Hiding a jam closes its reports, so it leaves the list above. This is
+    // where a moderator finds it again to put it back.
+    app.get(
+      "/admin/hidden-jams",
+      {
+        schema: {
+          response: {
+            200: hiddenJamListSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+          },
+        },
+      },
+      async (request) => {
+        await requireAdmin(auth, db, request);
+        const rows = await db.jam.findMany({
+          where: { hiddenAt: { not: null } },
+          orderBy: { hiddenAt: "desc" },
+          take: HIDDEN_JAMS_SHOWN,
+          select: { id: true, title: true, hiddenAt: true, owner: PERSON },
+        });
+        return {
+          jams: rows.map((row) => ({
+            id: row.id,
+            title: row.title,
+            owner: row.owner,
+            // The filter above means hiddenAt is always set here.
+            hiddenAt: (row.hiddenAt ?? new Date()).toISOString(),
           })),
         };
       },

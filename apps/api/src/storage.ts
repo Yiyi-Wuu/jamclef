@@ -1,4 +1,4 @@
-// Audio file storage. Any S3-compatible service works: SeaweedFS on a laptop,
+// File storage for audio and cover pictures. Any S3-compatible service works: SeaweedFS on a laptop,
 // Cloudflare R2 in production.
 //
 // The API never carries audio itself. It hands the browser a short-lived,
@@ -9,6 +9,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  NoSuchKey,
   NotFound,
   PutObjectCommand,
   S3Client,
@@ -54,19 +55,25 @@ export function newAudioKey(): string {
   return `audio/${crypto.randomUUID()}.wav`;
 }
 
+/** Where a new cover picture is stored, such as "covers/6f1c….jpg". */
+export function newCoverKey(): string {
+  return `covers/${crypto.randomUUID()}.jpg`;
+}
+
 /**
- * A signed PUT link for uploading exactly `byteSize` bytes of WAV audio to
- * `key`. Size and type are signed, so storage rejects anything else.
+ * A signed PUT link for uploading exactly `byteSize` bytes of `contentType`
+ * to `key`. Size and type are signed, so storage rejects anything else.
  */
 export async function createUploadUrl(
   storage: Storage,
   key: string,
   byteSize: number,
+  contentType = "audio/wav",
 ): Promise<string> {
   const command = new PutObjectCommand({
     Bucket: storage.bucket,
     Key: key,
-    ContentType: "audio/wav",
+    ContentType: contentType,
     ContentLength: byteSize,
   });
   return getSignedUrl(storage.client, command, {
@@ -102,6 +109,23 @@ export async function readFile(storage: Storage, key: string): Promise<Uint8Arra
   );
   if (!result.Body) throw new Error(`${key} is empty`);
   return result.Body.transformToByteArray();
+}
+
+/** The first `byteCount` bytes of the file at `key`, or null if there's none. */
+export async function readStart(
+  storage: Storage,
+  key: string,
+  byteCount: number,
+): Promise<Uint8Array | null> {
+  try {
+    const result = await storage.client.send(
+      new GetObjectCommand({ Bucket: storage.bucket, Key: key, Range: `bytes=0-${byteCount - 1}` }),
+    );
+    return result.Body ? await result.Body.transformToByteArray() : null;
+  } catch (error) {
+    if (error instanceof NoSuchKey) return null;
+    throw error;
+  }
 }
 
 /** Stores `bytes` at `key`, replacing any file already there. */
@@ -173,6 +197,10 @@ export interface AudioStore {
   downloadUrl(key: string): Promise<string>;
   /** Size in bytes of the file at `key`, or null if there's none. */
   size(key: string): Promise<number | null>;
+  newCoverKey(): string;
+  coverUploadUrl(key: string, byteSize: number): Promise<string>;
+  /** The first `byteCount` bytes of the file at `key`, or null if there's none. */
+  readStart(key: string, byteCount: number): Promise<Uint8Array | null>;
 }
 
 export function s3AudioStore(storage: Storage): AudioStore {
@@ -181,5 +209,8 @@ export function s3AudioStore(storage: Storage): AudioStore {
     uploadUrl: (key, byteSize) => createUploadUrl(storage, key, byteSize),
     downloadUrl: (key) => createDownloadUrl(storage, key),
     size: (key) => getAudioSize(storage, key),
+    newCoverKey,
+    coverUploadUrl: (key, byteSize) => createUploadUrl(storage, key, byteSize, "image/jpeg"),
+    readStart: (key, byteCount) => readStart(storage, key, byteCount),
   };
 }

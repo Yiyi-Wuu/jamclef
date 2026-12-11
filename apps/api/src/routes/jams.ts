@@ -1,9 +1,11 @@
 // Routes for saving and loading jams.
 //
 //   POST  /audio-uploads                  a link for uploading one WAV file
+//   POST  /cover-uploads                  a link for uploading one cover picture
 //   POST  /jams                           save a new jam with all its layers, all or nothing
 //   POST  /jams/:id/layers                add one layer to the end of a jam
 //   PATCH /jams/:id                       the owner lists or unlists the jam on Explore
+//   PUT   /jams/:id/cover                 the owner sets or removes the cover picture
 //   PATCH /jams/:id/layers/:layerId       the owner approves or declines a layer
 //   GET   /jams/:id                       load a jam with the layers the viewer may see
 //   POST  /jams/:id/reports               flag a jam for moderators
@@ -19,6 +21,8 @@
 import {
   audioUploadRequestSchema,
   audioUploadResponseSchema,
+  coverUploadRequestSchema,
+  coverUploadResponseSchema,
   createJamRequestSchema,
   createLayerRequestSchema,
   createReportRequestSchema,
@@ -28,6 +32,7 @@ import {
   loopSeconds,
   mixProblem,
   reviewLayerRequestSchema,
+  setCoverRequestSchema,
   updateJamRequestSchema,
 } from "@jamclef/shared";
 import type { Jam, Layer, Person } from "@jamclef/shared";
@@ -61,6 +66,17 @@ const AUDIO = { select: { status: true, flacKey: true, loudnessLufs: true } };
 
 /** A layer row with what toLayer needs. */
 const LAYER_INCLUDE = { author: PERSON, audio: AUDIO };
+
+/** Every JPEG file starts with these bytes. */
+const JPEG_START = [0xff, 0xd8, 0xff];
+
+const COVER_PROBLEM = "The cover picture hasn't been uploaded, or isn't a JPEG.";
+
+/** Whether the file at `key` arrived and starts like a JPEG picture. */
+async function isUploadedJpeg(audio: AudioStore, key: string): Promise<boolean> {
+  const start = await audio.readStart(key, JPEG_START.length);
+  return start !== null && JPEG_START.every((byte, i) => start[i] === byte);
+}
 
 /** Rows for audio files the database hasn't seen yet. Run inside the save's transaction. */
 async function recordAudioFiles(tx: Prisma.TransactionClient, keys: string[]): Promise<void> {
@@ -119,6 +135,23 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
     );
 
     app.post(
+      "/cover-uploads",
+      {
+        config: { rateLimit: { max: RATE_LIMITS.uploadLinksPerMinute, timeWindow: "1 minute" } },
+        schema: {
+          body: coverUploadRequestSchema,
+          response: { 201: coverUploadResponseSchema, 401: errorResponseSchema },
+        },
+      },
+      async (request, reply) => {
+        await requireViewer(auth, request);
+        const coverKey = audio.newCoverKey();
+        const uploadUrl = await audio.coverUploadUrl(coverKey, request.body.byteSize);
+        return reply.code(201).send({ coverKey, uploadUrl });
+      },
+    );
+
+    app.post(
       "/jams",
       {
         config: SAVE_LIMIT,
@@ -129,9 +162,12 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
       },
       async (request, reply) => {
         const viewer = await requireViewer(auth, request);
-        const { title, timing, audioKey, layers } = request.body;
+        const { title, timing, audioKey, layers, coverKey } = request.body;
         if ((await audio.size(audioKey)) === null) {
           return reply.code(400).send({ error: "The loop's audio hasn't been uploaded." });
+        }
+        if (coverKey && !(await isUploadedJpeg(audio, coverKey))) {
+          return reply.code(400).send({ error: COVER_PROBLEM });
         }
         for (const layer of layers) {
           const problem = mixProblem(layer.mix, loopSeconds(timing));
@@ -150,6 +186,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
               title,
               ...timing,
               audioKey,
+              coverKey: coverKey ?? null,
               ownerId: viewer.id,
               layers: {
                 create: layers.map(({ name, kind, audioKey, mix }, position) => ({
@@ -253,6 +290,55 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
         const row = await db.jam.update({
           where: { id: jam.id },
           data: { isPublic: request.body.isPublic },
+          include: {
+            owner: PERSON,
+            audio: AUDIO,
+            layers: {
+              where: visibleTo(viewer.id),
+              orderBy: LAYER_ORDER,
+              include: LAYER_INCLUDE,
+            },
+          },
+        });
+        return reply.send(await toJam(row, audio));
+      },
+    );
+
+    // The website shrinks the picture to a small square JPEG first. Storage
+    // only accepts the size and type signed into the upload link, and this
+    // checks the file's first bytes, so a file that isn't a JPEG is refused.
+    // A replaced or removed picture is left unused, and the worker's
+    // cleanup deletes it.
+    app.put(
+      "/jams/:id/cover",
+      {
+        config: SAVE_LIMIT,
+        schema: {
+          params: jamParamsSchema,
+          body: setCoverRequestSchema,
+          response: {
+            200: jamSchema,
+            400: errorResponseSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+            404: errorResponseSchema,
+          },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const jam = await db.jam.findUnique({ where: { id: request.params.id } });
+        if (!jam) return reply.code(404).send({ error: "Jam not found." });
+        if (jam.ownerId !== viewer.id) {
+          return reply.code(403).send({ error: "Only the jam's owner can change it." });
+        }
+        const { coverKey } = request.body;
+        if (coverKey && !(await isUploadedJpeg(audio, coverKey))) {
+          return reply.code(400).send({ error: COVER_PROBLEM });
+        }
+        const row = await db.jam.update({
+          where: { id: jam.id },
+          data: { coverKey },
           include: {
             owner: PERSON,
             audio: AUDIO,
@@ -415,6 +501,7 @@ export async function toJam(
     audioUrl: await audio.downloadUrl(row.audioKey),
     flacUrl: await flacUrlOf(row.audio, audio),
     loudnessLufs: row.audio.loudnessLufs,
+    coverUrl: row.coverKey ? await audio.downloadUrl(row.coverKey) : null,
     layers: await Promise.all(row.layers.map((layer) => toLayer(layer, audio))),
     createdAt: row.createdAt.toISOString(),
   };

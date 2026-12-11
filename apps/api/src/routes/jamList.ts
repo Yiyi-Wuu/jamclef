@@ -4,6 +4,7 @@
 //   GET /jams                          everyone's public jams (the Explore page)
 //   GET /me/jams?role=owner            jams the signed-in user started
 //   GET /me/jams?role=contributor      other people's jams they added layers to
+//   GET /feed                          public jams of people the signed-in user follows
 import {
   errorResponseSchema,
   JAM_PAGE_SIZE,
@@ -17,6 +18,7 @@ import { requireViewer } from "../auth";
 import type { AppDeps } from "../app";
 import type { Db } from "../db";
 import type { Prisma } from "../generated/prisma/client";
+import type { AudioStore } from "../storage";
 
 /** Newest first. The id breaks ties between jams saved at the same moment. */
 const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
@@ -27,6 +29,7 @@ const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
  */
 async function jamPage(
   db: Db,
+  audio: AudioStore,
   where: Prisma.JamWhereInput,
   kind: JamListKind,
   viewerId: string | null,
@@ -61,7 +64,12 @@ async function jamPage(
   const countOf = (jamId: string, status: string) =>
     counts.find((row) => row.jamId === jamId && row.status === status)?._count._all ?? 0;
 
-  const jams = page.map((row): JamSummary => ({
+  // Download links are signed on this server, with no request to storage.
+  const coverUrls = await Promise.all(
+    page.map((row) => (row.coverKey ? audio.downloadUrl(row.coverKey) : null)),
+  );
+
+  const jams = page.map((row, i): JamSummary => ({
     id: row.id,
     title: row.title,
     owner: row.owner,
@@ -71,21 +79,52 @@ async function jamPage(
     approvedLayers: countOf(row.id, "approved"),
     // Only owners see everyone's pending layers, and only contributors
     // see their own declined ones.
-    pendingLayers: kind === "public" ? 0 : countOf(row.id, "pending"),
+    pendingLayers: kind === "public" || kind === "feed" ? 0 : countOf(row.id, "pending"),
     declinedLayers: kind === "contributor" ? countOf(row.id, "declined") : 0,
     waveform: row.audio.peaks.length > 0 ? row.audio.peaks : null,
+    coverUrl: coverUrls[i] ?? null,
     createdAt: row.createdAt.toISOString(),
   }));
   return { jams, nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null };
 }
 
-export function jamListRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
+export function jamListRoutes({ db, auth, audio }: AppDeps): FastifyPluginAsyncZod {
   return async (app) => {
     app.get(
       "/jams",
       { schema: { querystring: pageQuerySchema, response: { 200: jamListSchema } } },
       async (request) =>
-        jamPage(db, { isPublic: true, hiddenAt: null }, "public", null, request.query.cursor),
+        jamPage(
+          db,
+          audio,
+          { isPublic: true, hiddenAt: null },
+          "public",
+          null,
+          request.query.cursor,
+        ),
+    );
+
+    // Built when it's read: one query finds the newest public jams whose
+    // owner the viewer follows. The alternative, copying each new jam into
+    // every follower's feed when it's saved, makes reading cheaper but saving
+    // slow for people with many followers. At this size, reading wins.
+    app.get(
+      "/feed",
+      {
+        schema: {
+          querystring: pageQuerySchema,
+          response: { 200: jamListSchema, 401: errorResponseSchema },
+        },
+      },
+      async (request) => {
+        const viewer = await requireViewer(auth, request);
+        const where: Prisma.JamWhereInput = {
+          isPublic: true,
+          hiddenAt: null,
+          owner: { followers: { some: { followerId: viewer.id } } },
+        };
+        return jamPage(db, audio, where, "feed", viewer.id, request.query.cursor);
+      },
     );
 
     app.get(
@@ -107,7 +146,7 @@ export function jamListRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
                 hiddenAt: null,
                 layers: { some: { authorId: viewer.id } },
               };
-        return jamPage(db, where, role, viewer.id, cursor);
+        return jamPage(db, audio, where, role, viewer.id, cursor);
       },
     );
   };

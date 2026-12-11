@@ -16,22 +16,27 @@ export function testDb(): Db {
 
 /** Deletes every row, so each test starts from an empty database. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
+  await db.$executeRaw`TRUNCATE "Follow", "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
 }
 
 /**
  * Storage kept in memory. `files` maps each "uploaded" key to its size;
- * tests add to it to pretend the browser finished an upload.
+ * tests add to it to pretend the browser finished an upload. `contents`
+ * holds the bytes of files whose contents matter, such as cover pictures.
  */
 export function fakeAudioStore() {
   const files = new Map<string, number>();
+  const contents = new Map<string, Uint8Array>();
   const store: AudioStore = {
     newKey: () => `audio/${randomUUID()}.wav`,
     uploadUrl: async (key, byteSize) => `http://storage.test/upload/${key}?bytes=${byteSize}`,
     downloadUrl: async (key) => `http://storage.test/${key}`,
-    size: async (key) => files.get(key) ?? null,
+    size: async (key) => files.get(key) ?? contents.get(key)?.byteLength ?? null,
+    newCoverKey: () => `covers/${randomUUID()}.jpg`,
+    coverUploadUrl: async (key, byteSize) => `http://storage.test/upload/${key}?bytes=${byteSize}`,
+    readStart: async (key, byteCount) => contents.get(key)?.slice(0, byteCount) ?? null,
   };
-  return { files, store };
+  return { files, contents, store };
 }
 
 /**

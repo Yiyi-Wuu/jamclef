@@ -6,4 +6,6 @@ export const RATE_LIMITS = {
   perMinute: 200,
   uploadLinksPerMinute: 40,
   savesPerMinute: 10,
+  /** Follows and unfollows: enough for clicking around, not for following everyone by script. */
+  followsPerMinute: 30,
 };

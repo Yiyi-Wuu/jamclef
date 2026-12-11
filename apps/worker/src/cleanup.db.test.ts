@@ -25,7 +25,7 @@ const files: CleanupFiles = {
 let userId: string;
 
 beforeEach(async () => {
-  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
+  await db.$executeRaw`TRUNCATE "Follow", "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
   stored = new Map();
   const user = await db.user.create({
     data: {
@@ -95,5 +95,19 @@ describe("cleanUpUnusedAudio", () => {
     stored.set("other/thing.txt", OLD);
     await cleanUpUnusedAudio(db, files, NOW);
     expect(stored.has("other/thing.txt")).toBe(true);
+  });
+  it("deletes old cover pictures no jam uses, and keeps the ones in use", async () => {
+    await savedJam("audio/loop.wav");
+    await db.jam.updateMany({ data: { coverKey: "covers/used.jpg" } });
+    stored.set("covers/used.jpg", OLD);
+    stored.set("covers/replaced.jpg", OLD);
+    stored.set("covers/just-uploaded.jpg", RECENT);
+
+    const result = await cleanUpUnusedAudio(db, files, NOW);
+    expect(result.files).toBe(1);
+    expect([...stored.keys()].filter((key) => key.startsWith("covers/")).sort()).toEqual([
+      "covers/just-uploaded.jpg",
+      "covers/used.jpg",
+    ]);
   });
 });

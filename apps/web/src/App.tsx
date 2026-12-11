@@ -14,6 +14,8 @@ import { barSeconds } from "./audio/timing";
 import { decodeLayerFile, layerNameFromFile } from "./audio/uploadLayer";
 import { useLoopPosition } from "./audio/useLoopPosition";
 import { TopBar } from "./components/TopBar";
+import { FollowButton } from "./components/FollowButton";
+import { JamCover } from "./components/JamCover";
 import { Metronome } from "./components/Metronome";
 import { RecordPanel } from "./components/RecordPanel";
 import { ReportJam } from "./components/ReportJam";
@@ -395,14 +397,24 @@ export function App({ loop }: { loop: LoopInfo }) {
       <TopBar unsavedWork={hasUnsaved} />
 
       <section className="player" aria-label="Loop player">
-        <div>
-          <h2 className="loop-title">{loop.title}</h2>
-          <p className="loop-meta">{`${bpm} BPM · ${beatsPerBar}/4 · ${bars} bars`}</p>
-          {loop.isHidden && (
-            <p className="player-status notice is-error">
-              A moderator hid this jam. It's off Explore and its link doesn't work for others.
-            </p>
-          )}
+        <div className="loop-header">
+          <JamCover jamId={jamId} coverUrl={loop.coverUrl ?? null} canEdit={isOwner} />
+          <div>
+            <h2 className="loop-title">{loop.title}</h2>
+            <p className="loop-meta">{`${bpm} BPM · ${beatsPerBar}/4 · ${bars} bars`}</p>
+            {loop.ownerId && loop.ownerName && (
+              <FollowButton
+                userId={loop.ownerId}
+                name={loop.ownerName}
+                canFollow={Boolean(session) && !isOwner}
+              />
+            )}
+            {loop.isHidden && (
+              <p className="player-status notice is-error">
+                A moderator hid this jam. It's off Explore and its link doesn't work for others.
+              </p>
+            )}
+          </div>
         </div>
 
         <Metronome beatsPerBar={beatsPerBar} activeBeat={progress?.position.beat ?? null} />

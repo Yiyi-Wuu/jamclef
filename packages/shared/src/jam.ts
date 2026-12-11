@@ -63,6 +63,11 @@ export const audioKeySchema = z
   .string()
   .regex(/^audio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.wav$/);
 
+/** Where a jam's cover picture is stored, as handed out by the API's cover upload route. */
+export const coverKeySchema = z
+  .string()
+  .regex(/^covers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/);
+
 const titleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 const layerNameSchema = z.string().trim().min(1).max(MAX_LAYER_NAME_LENGTH);
 
@@ -81,6 +86,8 @@ export const createJamRequestSchema = z.object({
   timing: loopTimingSchema,
   audioKey: audioKeySchema,
   layers: z.array(createLayerRequestSchema).max(MAX_LAYERS_PER_JAM),
+  /** A cover picture uploaded through the cover upload route, if the jam has one. */
+  coverKey: coverKeySchema.optional(),
 });
 export type CreateJamRequest = z.infer<typeof createJamRequestSchema>;
 
@@ -154,6 +161,8 @@ export const jamSchema = z.object({
   /** The loop's FLAC copy, like a layer's `flacUrl`. */
   flacUrl: z.url().nullable(),
   loudnessLufs: z.number().nullable(),
+  /** The jam's square cover picture, or null when it has none. */
+  coverUrl: z.url().nullable(),
   layers: z.array(layerSchema),
   createdAt: z.iso.datetime(),
 });
@@ -176,8 +185,11 @@ export const jamListQuerySchema = pageQuerySchema.extend({
 });
 export type JamListQuery = z.infer<typeof jamListQuerySchema>;
 
-/** Which jams a list shows: the viewer's two lists, or everyone's public jams. */
-export type JamListKind = JamListQuery["role"] | "public";
+/**
+ * Which jams a list shows: the viewer's two lists, everyone's public jams,
+ * or the public jams of people the viewer follows.
+ */
+export type JamListKind = JamListQuery["role"] | "public" | "feed";
 
 /**
  * One row in a list of jams. The counts depend on the list:
@@ -198,6 +210,7 @@ export const jamSummarySchema = z.object({
   declinedLayers: z.int().min(0),
   /** The loop's waveform for a preview, from 0 to 1, or null until it's processed. */
   waveform: z.array(z.number().min(0).max(1)).nullable(),
+  coverUrl: z.url().nullable(),
   createdAt: z.iso.datetime(),
 });
 export type JamSummary = z.infer<typeof jamSummarySchema>;
@@ -250,6 +263,40 @@ export const audioUploadResponseSchema = z.object({
 });
 export type AudioUploadResponse = z.infer<typeof audioUploadResponseSchema>;
 
+/**
+ * Cover pictures are square JPEGs. The website crops and shrinks a picture
+ * to COVER_SIZE pixels before uploading it, which comes to about 100–300 KB.
+ */
+export const COVER_SIZE = 800;
+/** Largest cover picture the API hands out an upload link for, in bytes. */
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
+
+/** What the website sends to get a link for uploading one cover picture. */
+export const coverUploadRequestSchema = z.object({
+  byteSize: z.int().min(1).max(MAX_COVER_BYTES),
+});
+export type CoverUploadRequest = z.infer<typeof coverUploadRequestSchema>;
+
+/** Where the picture will be stored, and a short-lived link to PUT it to. */
+export const coverUploadResponseSchema = z.object({
+  coverKey: coverKeySchema,
+  uploadUrl: z.url(),
+});
+export type CoverUploadResponse = z.infer<typeof coverUploadResponseSchema>;
+
+/** What the jam's owner sends to set its cover picture, or null to remove it. */
+export const setCoverRequestSchema = z.object({
+  coverKey: coverKeySchema.nullable(),
+});
+export type SetCoverRequest = z.infer<typeof setCoverRequestSchema>;
+
+/** Whether the viewer follows someone, and how many people do. */
+export const followStatusSchema = z.object({
+  following: z.boolean(),
+  followers: z.int().min(0),
+});
+export type FollowStatus = z.infer<typeof followStatusSchema>;
+
 /** The API's answer when a request can't be done. */
 export const errorResponseSchema = z.object({
   error: z.string(),
@@ -299,6 +346,20 @@ export const reportedJamListSchema = z.object({
   jams: z.array(reportedJamSchema),
 });
 export type ReportedJamList = z.infer<typeof reportedJamListSchema>;
+
+/** A jam a moderator hid, for putting it back from the moderation page. */
+export const hiddenJamSchema = z.object({
+  id: z.uuid(),
+  title: titleSchema,
+  owner: personSchema,
+  hiddenAt: z.iso.datetime(),
+});
+export type HiddenJam = z.infer<typeof hiddenJamSchema>;
+
+export const hiddenJamListSchema = z.object({
+  jams: z.array(hiddenJamSchema),
+});
+export type HiddenJamList = z.infer<typeof hiddenJamListSchema>;
 
 /**
  * What a moderator does with a reported jam. hide: take it down and close

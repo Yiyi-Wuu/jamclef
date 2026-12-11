@@ -6,6 +6,7 @@ describe("TopBar", () => {
   it("links to Explore and My jams, and marks the current tab", () => {
     const html = renderToString(<TopBar current="explore" />);
     expect(html).toContain('href="/explore" aria-current="page"');
+    expect(html).toMatch(/href="\/feed"[^>]*>Feed/);
     expect(html).toMatch(/href="\/"[^>]*>My jams/);
     expect(html.match(/aria-current/g)).toHaveLength(1);
   });

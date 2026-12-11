@@ -68,6 +68,7 @@ function fakeNetwork() {
           audioUrl: "http://storage.test/a",
           flacUrl: null,
           loudnessLufs: null,
+          coverUrl: null,
         };
         return reply({ ...jam, layers: [], createdAt: now }, 201);
       }

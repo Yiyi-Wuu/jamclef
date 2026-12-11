@@ -3,6 +3,7 @@
 //   before saving
 // - AudioFile rows (and their WAV and FLAC) that no jam or layer points at
 //   any more
+// - cover pictures no jam uses: replaced, removed, or never saved
 //
 // Everything gets CLEANUP_AFTER_MS of grace first, so a file someone is
 // still in the middle of saving is never touched.
@@ -59,6 +60,20 @@ export async function cleanUpUnusedAudio(
     const unknown = old.filter((key) => !inUse.has(key) && !rowFiles.includes(key));
     if (unknown.length > 0) await files.remove(unknown);
     deleted += unknown.length;
+  }
+
+  // 3. Old cover pictures no jam uses.
+  for await (const page of files.list("covers/")) {
+    const old = page.filter((file) => file.lastModified < cutoff).map((file) => file.key);
+    if (old.length === 0) continue;
+    const used = await db.jam.findMany({
+      where: { coverKey: { in: old } },
+      select: { coverKey: true },
+    });
+    const inUse = new Set(used.map((jam) => jam.coverKey));
+    const unused = old.filter((key) => !inUse.has(key));
+    if (unused.length > 0) await files.remove(unused);
+    deleted += unused.length;
   }
   return { rows: rows.length, files: deleted };
 }

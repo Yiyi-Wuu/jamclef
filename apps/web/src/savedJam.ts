@@ -2,7 +2,7 @@
 // Audio is saved untouched and the mix as numbers, so a reopened jam stays editable.
 import { loopSeconds, MAX_LAYER_NAME_LENGTH } from "@jamclef/shared";
 import type { Layer, LayerMix } from "@jamclef/shared";
-import { addLayer, createJam, uploadAudio } from "./api/jamApi";
+import { addLayer, createJam, uploadAudio, uploadCover } from "./api/jamApi";
 import { createLayerBuffer } from "./audio/layerBuffer";
 import { wrapTime } from "./audio/layerOffset";
 import { loadSavedAudio } from "./audio/loadAudio";
@@ -62,7 +62,7 @@ async function mapWithLimit<T, R>(items: T[], limit: number, task: (item: T) => 
  * failure never leaves a half-saved jam. Returns the new jam's id.
  */
 export async function saveJam(
-  loop: { title: string; timing: LoopTiming },
+  loop: { title: string; timing: LoopTiming; cover?: Blob | null },
   tracks: TrackInfo[],
   onProgress: (progress: SaveProgress) => void = () => {},
 ): Promise<string> {
@@ -73,16 +73,16 @@ export async function saveJam(
   const progress = { done: 0, total: 1 + layers.length };
   onProgress({ ...progress });
 
-  const [loopKey, ...layerKeys] = await mapWithLimit(
-    [loopTrack, ...layers],
-    PARALLEL_UPLOADS,
-    async (track) => {
+  // The cover picture is small, so it uploads alongside the audio.
+  const [coverKey, [loopKey, ...layerKeys]] = await Promise.all([
+    loop.cover ? uploadCover(loop.cover) : undefined,
+    mapWithLimit([loopTrack, ...layers], PARALLEL_UPLOADS, async (track) => {
       const audioKey = await uploadAudio(audioOf(track));
       progress.done += 1;
       onProgress({ ...progress });
       return audioKey;
-    },
-  );
+    }),
+  ]);
 
   const jam = await createJam({
     title: loop.title,
@@ -94,6 +94,7 @@ export async function saveJam(
       mix: mixOf(track, loopLength),
       audioKey: layerKeys[i] ?? "",
     })),
+    ...(coverKey ? { coverKey } : {}),
   });
   return jam.id;
 }

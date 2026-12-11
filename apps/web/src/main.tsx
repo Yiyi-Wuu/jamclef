@@ -2,6 +2,7 @@
 //
 //   /jam/<id>   a jam's share link, open to anyone
 //   /explore    everyone's public jams, open to anyone
+//   /feed       public jams of people you follow (signed in)
 //   /new        set up a new jam (signed in)
 //   /settings   display name and signing out (signed in)
 //   /calibrate  measure recording latency (signed in)
@@ -14,6 +15,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { CalibrationPage } from "./CalibrationPage";
 import { ExplorePage } from "./ExplorePage";
+import { FeedPage } from "./FeedPage";
 import { jamIdFromPath } from "./jamPath";
 import { JamsPage } from "./JamsPage";
 import { ModerationPage } from "./ModerationPage";
@@ -31,6 +33,13 @@ function pageFor(path: string) {
   if (jamId) return <SharedJam jamId={jamId} />;
   const page = path.replace(/\/$/, "");
   if (page === "/explore") return <ExplorePage />;
+  if (page === "/feed") {
+    return (
+      <SignedIn>
+        <FeedPage />
+      </SignedIn>
+    );
+  }
   if (page === "/admin") {
     return (
       <SignedIn>
