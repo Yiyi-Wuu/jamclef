@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getRecordProgress } from "./recordProgress";
 
 // 120 BPM, 4/4, 4 bars: a beat is 0.5 s, a bar is 2 s, the loop is 8 s.
-const timing = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const timing = { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 };
 const LOOP = 8;
 const TARGET = 10;
 

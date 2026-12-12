@@ -12,7 +12,7 @@ import {
   testDb,
 } from "../test/helpers";
 
-const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const TIMING = { bpm: 120, beatsPerBar: 4, beatUnit: 4, bars: 4 };
 const MIX = { volume: 1, muted: false, offset: 0, trimStart: 0, trimEnd: 8, audioStart: 0 };
 
 const db = testDb();
@@ -47,7 +47,7 @@ async function jam(ownerId: string, title: string, minutesAgo = 0, isPublic = fa
     data: {
       title,
       ownerId,
-      isPublic,
+      access: isPublic ? "public" : "link",
       audioKey: await audioFile(db),
       createdAt,
       ...TIMING,
@@ -225,5 +225,104 @@ describe("cover pictures", () => {
       ["Without", null],
       ["With cover", "http://storage.test/covers/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.jpg"],
     ]);
+  });
+});
+
+describe("searching Explore", () => {
+  async function search(params: Record<string, string>) {
+    const res = await app.inject({ method: "GET", url: `/jams?${new URLSearchParams(params)}` });
+    return res;
+  }
+
+  async function found(params: Record<string, string>) {
+    const res = await search(params);
+    expect(res.statusCode).toBe(200);
+    return jamListSchema.parse(res.json()).jams.map((j) => j.title);
+  }
+
+  /** A public jam with its own tempo. */
+  async function publicJam(
+    ownerId: string,
+    title: string,
+    bpm = 120,
+    beatsPerBar = 4,
+    beatUnit = 4,
+  ) {
+    const row = await jam(ownerId, title, 0, true);
+    await db.jam.update({ where: { id: row.id }, data: { bpm, beatsPerBar, beatUnit } });
+  }
+
+  it("finds part of a title, ignoring case", async () => {
+    await publicJam(owner.user.id, "Sunday Groove");
+    await publicJam(owner.user.id, "Night drive");
+    expect(await found({ q: "groo" })).toEqual(["Sunday Groove"]);
+    expect(await found({ q: "GROOVE" })).toEqual(["Sunday Groove"]);
+  });
+
+  it("finds jams by their owner's name", async () => {
+    await publicJam(owner.user.id, "Ada's jam");
+    await publicJam(guest.user.id, "Something");
+    expect(await found({ q: "ben" })).toEqual(["Something"]);
+  });
+
+  it("filters by when the jam was posted", async () => {
+    await publicJam(owner.user.id, "Today");
+    await publicJam(owner.user.id, "Last week");
+    await publicJam(owner.user.id, "Last year");
+    const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    await db.jam.updateMany({ where: { title: "Today" }, data: { createdAt: daysAgo(0.5) } });
+    await db.jam.updateMany({ where: { title: "Last week" }, data: { createdAt: daysAgo(5) } });
+    await db.jam.updateMany({ where: { title: "Last year" }, data: { createdAt: daysAgo(200) } });
+
+    expect(await found({ postedWithin: "day" })).toEqual(["Today"]);
+    expect(await found({ postedWithin: "week" })).toEqual(["Today", "Last week"]);
+    expect(await found({ postedWithin: "year" })).toEqual(["Today", "Last week", "Last year"]);
+    expect((await search({ postedWithin: "decade" })).statusCode).toBe(400);
+  });
+
+  it("filters by BPM range and beats per bar", async () => {
+    await publicJam(owner.user.id, "Slow", 80);
+    await publicJam(owner.user.id, "Mid", 120);
+    await publicJam(owner.user.id, "Fast", 170);
+    await publicJam(owner.user.id, "Waltz", 120, 3);
+    expect((await found({ bpmMin: "100", bpmMax: "130" })).sort()).toEqual(["Mid", "Waltz"]);
+    expect(await found({ bpmMin: "150" })).toEqual(["Fast"]);
+    expect(await found({ beatsPerBar: "3" })).toEqual(["Waltz"]);
+  });
+
+  it("filters by time signature, telling 6/8 from 6/4", async () => {
+    await publicJam(owner.user.id, "Jig", 120, 6, 8);
+    await publicJam(owner.user.id, "Slow six", 120, 6, 4);
+    expect(await found({ beatsPerBar: "6", beatUnit: "8" })).toEqual(["Jig"]);
+    expect((await found({ beatsPerBar: "6" })).sort()).toEqual(["Jig", "Slow six"]);
+    expect((await search({ beatUnit: "3" })).statusCode).toBe(400);
+  });
+
+  it("combines the search text and filters", async () => {
+    await publicJam(owner.user.id, "Groove A", 90);
+    await publicJam(owner.user.id, "Groove B", 140);
+    expect(await found({ q: "groove", bpmMin: "100" })).toEqual(["Groove B"]);
+  });
+
+  it("still only finds public jams", async () => {
+    await jam(owner.user.id, "Secret groove", 0, false);
+    expect(await found({ q: "groove" })).toEqual([]);
+  });
+
+  it("treats % and _ as plain letters, not wildcards", async () => {
+    await publicJam(owner.user.id, "Plain");
+    expect(await found({ q: "%" })).toEqual([]);
+    expect(await found({ q: "_" })).toEqual([]);
+  });
+
+  it("ignores an empty search", async () => {
+    await publicJam(owner.user.id, "Plain");
+    expect(await found({ q: "  " })).toEqual(["Plain"]);
+  });
+
+  it("refuses a BPM range that's backwards or out of range", async () => {
+    expect((await search({ bpmMin: "150", bpmMax: "100" })).statusCode).toBe(400);
+    expect((await search({ bpmMin: "abc" })).statusCode).toBe(400);
+    expect((await search({ beatsPerBar: "99" })).statusCode).toBe(400);
   });
 });

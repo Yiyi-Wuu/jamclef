@@ -19,7 +19,7 @@ import {
   testDb,
 } from "../test/helpers";
 
-const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const TIMING = { bpm: 120, beatsPerBar: 4, beatUnit: 4, bars: 4 };
 
 const db = testDb();
 let app: ReturnType<typeof buildApp>;
@@ -54,7 +54,7 @@ async function publicJam(title = "Groove") {
     data: {
       title,
       ownerId: owner.user.id,
-      isPublic: true,
+      access: "public",
       audioKey: await audioFile(db),
       ...TIMING,
     },
@@ -328,7 +328,12 @@ describe("GET /me", () => {
       url: "/me",
       headers: { cookie: moderator.cookie },
     });
-    expect(meSchema.parse(asVisitor.json())).toEqual({ ...visitor.user, isAdmin: false });
+    expect(meSchema.parse(asVisitor.json())).toEqual({
+      ...visitor.user,
+      isAdmin: false,
+      photoUrl: null,
+      hasUploadedPhoto: false,
+    });
     expect(meSchema.parse(asModerator.json()).isAdmin).toBe(true);
   });
 });

@@ -4,7 +4,10 @@ import type { TrackInfo } from "./audio/LoopPlayer";
 import { addLayers, mixOf, saveJam } from "./savedJam";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
-const LOOP = { title: "Sunday groove", timing: { bpm: 120, beatsPerBar: 4, bars: 4 } };
+const LOOP = {
+  title: "Sunday groove",
+  timing: { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 },
+};
 const RATE = 8000;
 const JAM_ID = "6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11";
 
@@ -63,7 +66,8 @@ function fakeNetwork() {
           id: JAM_ID,
           ...body,
           owner: me,
-          isPublic: false,
+          access: "link",
+          canAddLayers: true,
           isHidden: false,
           audioUrl: "http://storage.test/a",
           flacUrl: null,

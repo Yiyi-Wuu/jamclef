@@ -1,5 +1,6 @@
-// The home page once signed in: a New jam button, the jams you started, and
-// other people's jams you've added layers to.
+// The home page once signed in: a New jam button, the jams you started,
+// private jams people shared with you, and other people's jams you've added
+// layers to.
 import { TopBar } from "./components/TopBar";
 import { JamSection } from "./components/JamSection";
 
@@ -14,6 +15,12 @@ export function JamsPage() {
         </a>
       </div>
       <JamSection kind="owner" title="Your jams" empty="No jams yet. Start one with New jam." />
+      <JamSection
+        kind="shared"
+        title="Shared with you"
+        empty="When someone adds you to a restricted jam, it shows up here."
+        hideWhenEmpty
+      />
       <JamSection
         kind="contributor"
         title="Jams you've added to"

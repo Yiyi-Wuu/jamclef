@@ -1,0 +1,119 @@
+/*
+ * JamClef's colors, in one place. Everything else uses these names, never
+ * raw color codes.
+ *
+ *   Neutrals   warm paper in light mode, warm charcoal in dark mode, for
+ *              backgrounds, borders and text.
+ *   Ember      the one accent: Play, Record, the selected thing and the
+ *              "something is happening" dot. Used sparingly.
+ *   Tracks     six colors that tell layers apart in the mix, the way music
+ *              software colors its tracks. They only ever mark audio.
+ *   Status     red for errors and deleting, green for things that worked.
+ *
+ * Every text color reaches 4.5:1 contrast on the backgrounds, and every
+ * track color 3:1, in both modes.
+ *
+ * The page follows the computer's light or dark setting.
+ */
+:root {
+  /* Neutrals */
+  --bg: #f7f4ee;
+  --surface: #fffdf9;
+  --surface-raised: #f0ece4;
+  --border: #e4ded3;
+  --text: #1f1b16;
+  --text-secondary: #5c554b;
+  --text-muted: #6f685d;
+  --light-off: #ddd7cc;
+
+  /* Ember */
+  --accent: #c4501b;
+  --accent-ink: #a9430f;
+  --accent-soft: #fbe8dd;
+  --accent-text: #ffffff;
+
+  /* Tracks */
+  --track-0: #c4501b;
+  --track-1: #0e8784;
+  --track-2: #6a58cc;
+  --track-3: #a8700f;
+  --track-4: #c03d68;
+  --track-5: #2c6bcc;
+  --track-6: #3d8a37;
+
+  /* Status */
+  --danger: #b42318;
+  --success: #2f7a4b;
+
+  --shadow: 0 4px 12px rgb(31 27 22 / 8%);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161412;
+    --surface: #1f1c19;
+    --surface-raised: #2a2622;
+    --border: #36312b;
+    --text: #f0ece4;
+    --text-secondary: #c2bbb0;
+    --text-muted: #958d81;
+    --light-off: #3d3832;
+
+    --accent: #f2793a;
+    --accent-ink: #f2793a;
+    --accent-soft: #3b2417;
+    --accent-text: #161412;
+
+    --track-0: #f2793a;
+    --track-1: #3cc4c0;
+    --track-2: #a596f2;
+    --track-3: #e5b24a;
+    --track-4: #f17fa1;
+    --track-5: #70a4f6;
+    --track-6: #7dc870;
+
+    --danger: #f97066;
+    --success: #62c48b;
+
+    --shadow: 0 4px 12px rgb(0 0 0 / 32%);
+    color-scheme: dark;
+  }
+}
+
+/*
+ * The studio panel on a jam's page is always dark, in light mode too, like a
+ * piece of music hardware on a desk. It redefines the same names, so
+ * everything inside it (buttons, waveforms, meters) follows.
+ */
+.studio {
+  --bg: #121110;
+  --surface: #1a1816;
+  --surface-raised: #221f1b;
+  --border: #322d28;
+  --text: #f0ebe2;
+  --text-secondary: #c2bbb0;
+  --text-muted: #958d81;
+  --light-off: #2e2a25;
+
+  --accent: #f2793a;
+  --accent-ink: #f2793a;
+  --accent-soft: #3b2417;
+  --accent-text: #161412;
+
+  --track-0: #f2793a;
+  --track-1: #3cc4c0;
+  --track-2: #a596f2;
+  --track-3: #e5b24a;
+  --track-4: #f17fa1;
+  --track-5: #70a4f6;
+  --track-6: #7dc870;
+
+  --danger: #f97066;
+  --success: #62c48b;
+
+  /* The display, like a drum machine's screen. */
+  --lcd-bg: #0c0b0a;
+  --lcd-text: #ffb27a;
+  color-scheme: dark;
+}

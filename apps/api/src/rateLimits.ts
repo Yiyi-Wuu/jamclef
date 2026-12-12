@@ -8,4 +8,6 @@ export const RATE_LIMITS = {
   savesPerMinute: 10,
   /** Follows and unfollows: enough for clicking around, not for following everyone by script. */
   followsPerMinute: 30,
+  /** Adding, changing and removing people on a jam. */
+  sharingPerMinute: 30,
 };

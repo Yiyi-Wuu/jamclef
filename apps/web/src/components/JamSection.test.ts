@@ -7,8 +7,8 @@ function summary(overrides: Partial<JamSummary> = {}): JamSummary {
     id: "6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11",
     title: "Sunday groove",
     owner: { id: "user-1", name: "Ada" },
-    timing: { bpm: 120, beatsPerBar: 4, bars: 1 },
-    isPublic: false,
+    timing: { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 1 },
+    access: "link",
     isHidden: false,
     approvedLayers: 0,
     pendingLayers: 0,
@@ -28,12 +28,14 @@ describe("jamDetails", () => {
 });
 
 describe("jamDetails on other lists", () => {
-  it("marks the owner's jams that are on Explore", () => {
-    expect(jamDetails(summary({ isPublic: true }), "owner")).toMatch(/· On Explore$/);
+  it("marks the owner's jams that are on Explore or restricted", () => {
+    expect(jamDetails(summary({ access: "public" }), "owner")).toMatch(/· On Explore$/);
+    expect(jamDetails(summary({ access: "private" }), "owner")).toMatch(/· Restricted$/);
+    expect(jamDetails(summary(), "owner")).not.toMatch(/Explore|Restricted/);
   });
 
   it("tells owners when a moderator hid their jam", () => {
-    expect(jamDetails(summary({ isHidden: true, isPublic: true }), "owner")).toMatch(
+    expect(jamDetails(summary({ isHidden: true, access: "public" }), "owner")).toMatch(
       /· Hidden by a moderator$/,
     );
   });

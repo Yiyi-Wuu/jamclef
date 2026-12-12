@@ -7,7 +7,7 @@ const db = createDb(process.env.TEST_DATABASE_URL);
 const NOW = new Date("2026-12-09T12:00:00Z");
 
 beforeEach(async () => {
-  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "AudioFile"`;
+  await db.$executeRaw`TRUNCATE "JamMember", "Report", "Layer", "Jam", "AudioFile"`;
 });
 
 afterAll(async () => {

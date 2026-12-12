@@ -67,6 +67,8 @@ model Jam {
   title       String
   bpm         Float
   beatsPerBar Int
+  // The time signature's bottom number: 4 for 3/4 or 4/4, 8 for 6/8.
+  beatUnit    Int       @default(4)
   bars        Int
   createdAt   DateTime  @default(now())
   layers      Layer[]
@@ -74,8 +76,10 @@ model Jam {
   audio       AudioFile @relation(fields: [audioKey], references: [key])
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  // Listed on the Explore page. Otherwise only people with the link find it.
-  isPublic    Boolean   @default(false)
+  // Who can open it: only invited people, anyone with the link, or everyone
+  // (listed on Explore too).
+  access      JamAccess @default(link)
+  members     JamMember[]
   // Set when a moderator hides the jam. Only its owner and moderators see it then.
   hiddenAt    DateTime?
   // The square cover picture in storage, such as "covers/6f1c….jpg".
@@ -85,7 +89,10 @@ model Jam {
   // Lists someone's jams newest first without sorting them on every request.
   @@index([ownerId, createdAt(sort: Desc)])
   // The Explore page: public jams newest first.
-  @@index([isPublic, createdAt(sort: Desc)])
+  @@index([access, createdAt(sort: Desc)])
+  // Search: finds titles containing some text quickly (pg_trgm, see the
+  // audio_search migration).
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 // A take or upload on top of a jam, with its mix settings.
@@ -180,6 +187,12 @@ model User {
   // Moderators review reports and can hide jams. Set by hand with
   // `npm run admin:grant -w apps/api -- <email>`.
   isAdmin       Boolean   @default(false)
+  // A profile picture they uploaded, such as "covers/6f1c….jpg". Without one,
+  // their Google photo (image) is shown.
+  avatarKey     String?
+
+  // Search: finds people by part of their name.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 // One signed-in browser. Signing out deletes the row.
@@ -228,4 +241,36 @@ model Verification {
   updatedAt  DateTime
 
   @@index([identifier])
+}
+
+enum JamAccess {
+  // Only the owner and the people added in JamMember.
+  private
+  // Anyone who has the link. Not listed anywhere.
+  link
+  // Anyone, and listed on the Explore page.
+  public
+}
+
+enum MemberRole {
+  // Can open and play the jam.
+  listener
+  // Can also add layers, which still wait for the owner's approval.
+  contributor
+}
+
+// Someone the owner added to a jam, by email, like sharing a Google Doc.
+// Keyed by email rather than user, so people can be added before they've
+// signed up; access starts when they sign in with that address.
+model JamMember {
+  jamId     String     @db.Uuid()
+  jam       Jam        @relation(fields: [jamId], references: [id], onDelete: Cascade)
+  // Always stored lowercase.
+  email     String
+  role      MemberRole
+  createdAt DateTime   @default(now())
+
+  @@id([jamId, email])
+  // "Shared with you": the jams someone has been added to.
+  @@index([email])
 }

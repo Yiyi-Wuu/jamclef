@@ -1,6 +1,7 @@
 // The metronome click: one loop of clicks, one per beat, with a higher click
 // on beat 1 of each bar. The player loops it in sync with the mix, so every
 // click lands exactly on a beat.
+import { beatSeconds } from "@jamclef/shared";
 import type { LoopTiming } from "./timing";
 
 const CLICK_SECONDS = 0.03;
@@ -15,7 +16,7 @@ export function makeClickSamples(
   timing: LoopTiming,
 ): Float32Array<ArrayBuffer> {
   const out = new Float32Array(loopFrames);
-  const beatFrames = (60 / timing.bpm) * sampleRate;
+  const beatFrames = beatSeconds(timing) * sampleRate;
   const clickFrames = Math.round(CLICK_SECONDS * sampleRate);
   const beats = timing.beatsPerBar * timing.bars;
 

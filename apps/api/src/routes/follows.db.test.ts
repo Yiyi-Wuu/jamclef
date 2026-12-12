@@ -12,7 +12,7 @@ import {
   testDb,
 } from "../test/helpers";
 
-const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const TIMING = { bpm: 120, beatsPerBar: 4, beatUnit: 4, bars: 4 };
 
 const db = testDb();
 let app: ReturnType<typeof buildApp>;
@@ -63,7 +63,7 @@ async function jam(
     data: {
       title,
       ownerId,
-      isPublic,
+      access: isPublic ? "public" : "link",
       hiddenAt: hidden ? new Date() : null,
       audioKey: await audioFile(db),
       createdAt: new Date(Date.now() - minutesAgo * 60_000),

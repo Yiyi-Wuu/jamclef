@@ -23,6 +23,10 @@ import { NewJam } from "./NewJam";
 import { SettingsPage } from "./SettingsPage";
 import { SharedJam } from "./SharedJam";
 import { SignedIn } from "./SignedIn";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/space-grotesk";
+import "./palette.css";
 import "./index.css";
 
 const root = document.getElementById("root");

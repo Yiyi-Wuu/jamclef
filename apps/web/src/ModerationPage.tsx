@@ -1,7 +1,13 @@
 // For moderators: jams people reported, with Hide and Dismiss, and jams
 // already hidden, with Unhide.
 import { useEffect, useState } from "react";
-import type { HiddenJam, ModerateJamRequest, ReportedJam, ReportReason } from "@jamclef/shared";
+import type {
+  HiddenJam,
+  JamAccess,
+  ModerateJamRequest,
+  ReportedJam,
+  ReportReason,
+} from "@jamclef/shared";
 import { listHiddenJams, listReportedJams, moderateJam } from "./api/jamApi";
 import { TopBar } from "./components/TopBar";
 import { jamPath } from "./jamPath";
@@ -11,6 +17,12 @@ const REASON_LABELS: Record<ReportReason, string> = {
   offensive: "Offensive",
   copyright: "Copyright",
   other: "Other",
+};
+
+const ACCESS_LABEL: Record<JamAccess, string> = {
+  public: "On Explore",
+  link: "Link only",
+  private: "Restricted",
 };
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -109,7 +121,7 @@ export function ModerationPage() {
                         {jam.title}
                       </a>
                       <span className="jam-card-details">
-                        {`by ${jam.owner.name} · ${jam.isPublic ? "On Explore" : "Link only"}${
+                        {`by ${jam.owner.name} · ${ACCESS_LABEL[jam.access]}${
                           jam.isHidden ? " · Hidden" : ""
                         } · ${jam.reports.length} ${jam.reports.length === 1 ? "report" : "reports"}`}
                       </span>
@@ -151,7 +163,7 @@ export function ModerationPage() {
             <h2 id="hidden-title" className="section-title">
               Hidden jams
             </h2>
-            {state.hidden.length === 0 && <p className="player-status">No hidden jams.</p>}
+            {state.hidden.length === 0 && <p className="player-status">No hidden jams</p>}
             {state.hidden.length > 0 && (
               <ul className="jam-list">
                 {state.hidden.map((jam) => (

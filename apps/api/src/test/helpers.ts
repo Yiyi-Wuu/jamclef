@@ -16,7 +16,7 @@ export function testDb(): Db {
 
 /** Deletes every row, so each test starts from an empty database. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.$executeRaw`TRUNCATE "Follow", "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
+  await db.$executeRaw`TRUNCATE "JamMember", "Follow", "Report", "Layer", "Jam", "AudioFile", "Session", "Account", "Verification", "User"`;
 }
 
 /**
@@ -89,5 +89,9 @@ export async function signedInUser(db: Db, name: string) {
   const { test } = await helper.$context;
   const user = await test.saveUser(test.createUser({ name }));
   const { headers } = await test.login({ userId: user.id });
-  return { user: { id: user.id, name: user.name }, cookie: headers.get("cookie") ?? "" };
+  return {
+    user: { id: user.id, name: user.name },
+    email: user.email,
+    cookie: headers.get("cookie") ?? "",
+  };
 }

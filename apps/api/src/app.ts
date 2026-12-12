@@ -13,6 +13,7 @@ import { authRoutes } from "./routes/auth";
 import { followRoutes } from "./routes/follows";
 import { jamListRoutes } from "./routes/jamList";
 import { jamRoutes } from "./routes/jams";
+import { memberRoutes } from "./routes/members";
 import { moderationRoutes } from "./routes/moderation";
 
 /** What the routes need from outside: the database, audio storage, sign-in and the job queue. */
@@ -68,6 +69,7 @@ export function buildApp(deps: AppDeps) {
   app.register(jamListRoutes(deps));
   app.register(moderationRoutes(deps));
   app.register(followRoutes(deps));
+  app.register(memberRoutes(deps));
 
   return app;
 }

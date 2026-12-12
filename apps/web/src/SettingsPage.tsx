@@ -1,4 +1,4 @@
-// The signed-in user's settings: their display name, recording latency,
+// The signed-in user's settings: their picture, display name, recording latency,
 // signing out and deleting their account.
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -6,6 +6,7 @@ import { MAX_DISPLAY_NAME_LENGTH, updateProfileSchema } from "@jamclef/shared";
 import { authClient } from "./api/authClient";
 import { deleteAccount } from "./api/jamApi";
 import { signOut } from "./components/AccountMenu";
+import { ProfilePhoto } from "./components/ProfilePhoto";
 import { TopBar } from "./components/TopBar";
 
 type SaveState = { phase: "idle" | "saving" | "saved" } | { phase: "error"; message: string };
@@ -62,12 +63,8 @@ export function SettingsPage() {
         <h2 id="profile-title" className="section-title">
           Profile
         </h2>
-        <div className="profile-summary">
-          {user.image && (
-            <img className="profile-photo" src={user.image} alt="" referrerPolicy="no-referrer" />
-          )}
-          <p className="player-status">Signed in with Google as {user.email}</p>
-        </div>
+        <ProfilePhoto />
+        <p className="player-status">Signed in with Google as {user.email}</p>
         <form className="settings-form" onSubmit={(event) => void saveName(event)}>
           <label className="field">
             Display name

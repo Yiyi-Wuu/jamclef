@@ -1,6 +1,6 @@
 // The loop the player loads: a new jam's loop made in the browser, or a saved
 // jam from a share link.
-import type { Layer } from "@jamclef/shared";
+import type { JamAccess, Layer } from "@jamclef/shared";
 import type { LoopTiming } from "./audio/timing";
 
 export interface LoopInfo {
@@ -19,7 +19,9 @@ export interface LoopInfo {
   jamId?: string;
   ownerId?: string;
   ownerName?: string;
-  isPublic?: boolean;
+  access?: JamAccess;
+  /** False when the viewer may only listen. */
+  canAddLayers?: boolean;
   isHidden?: boolean;
   layers?: Layer[];
 }

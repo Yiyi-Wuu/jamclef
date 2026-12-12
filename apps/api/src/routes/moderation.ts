@@ -2,6 +2,7 @@
 //
 //   GET    /me                        who's signed in, and whether they moderate
 //   DELETE /me                        delete the signed-in user's account and everything they made
+//   PUT    /me/avatar                 set or remove the signed-in user's profile picture
 //   GET    /admin/reports             jams with open reports, most reported first
 //   GET    /admin/hidden-jams         hidden jams, most recently hidden first
 //   POST   /admin/jams/:id/moderate   hide, dismiss or unhide a jam
@@ -11,11 +12,16 @@ import {
   meSchema,
   moderateJamRequestSchema,
   reportedJamListSchema,
+  setAvatarRequestSchema,
 } from "@jamclef/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { isAdmin, requireAdmin, requireViewer } from "../auth";
+import { RATE_LIMITS } from "../rateLimits";
 import type { AppDeps } from "../app";
+import type { Db } from "../db";
+import type { AudioStore } from "../storage";
+import { isUploadedJpeg } from "./jams";
 
 /** Most reported jams the moderation page shows at once. */
 const REPORTED_JAMS_SHOWN = 50;
@@ -24,14 +30,65 @@ const HIDDEN_JAMS_SHOWN = 50;
 
 const PERSON = { select: { id: true, name: true } };
 
-export function moderationRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
+/** The user's uploaded picture, else their Google photo, else null. */
+async function photoOf(
+  db: Db,
+  audio: AudioStore,
+  userId: string,
+): Promise<{ photoUrl: string | null; hasUploadedPhoto: boolean }> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { avatarKey: true, image: true },
+  });
+  if (user?.avatarKey) {
+    return { photoUrl: await audio.downloadUrl(user.avatarKey), hasUploadedPhoto: true };
+  }
+  return { photoUrl: user?.image ?? null, hasUploadedPhoto: false };
+}
+
+export function moderationRoutes({ db, auth, audio }: AppDeps): FastifyPluginAsyncZod {
   return async (app) => {
     app.get(
       "/me",
       { schema: { response: { 200: meSchema, 401: errorResponseSchema } } },
       async (request) => {
         const viewer = await requireViewer(auth, request);
-        return { ...viewer, isAdmin: await isAdmin(db, viewer) };
+        return {
+          id: viewer.id,
+          name: viewer.name,
+          isAdmin: await isAdmin(db, viewer),
+          ...(await photoOf(db, audio, viewer.id)),
+        };
+      },
+    );
+
+    // Uses the same upload as jam covers (POST /cover-uploads): a small
+    // square JPEG made in the browser. A replaced picture is left unused, and
+    // the worker's cleanup deletes it.
+    app.put(
+      "/me/avatar",
+      {
+        config: { rateLimit: { max: RATE_LIMITS.savesPerMinute, timeWindow: "1 minute" } },
+        schema: {
+          body: setAvatarRequestSchema,
+          response: { 200: meSchema, 400: errorResponseSchema, 401: errorResponseSchema },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const { avatarKey } = request.body;
+        if (avatarKey && !(await isUploadedJpeg(audio, avatarKey))) {
+          return reply
+            .code(400)
+            .send({ error: "The picture hasn't been uploaded, or isn't a JPEG." });
+        }
+        await db.user.update({ where: { id: viewer.id }, data: { avatarKey } });
+        return {
+          id: viewer.id,
+          name: viewer.name,
+          isAdmin: await isAdmin(db, viewer),
+          ...(await photoOf(db, audio, viewer.id)),
+        };
       },
     );
 
@@ -82,7 +139,7 @@ export function moderationRoutes({ db, auth }: AppDeps): FastifyPluginAsyncZod {
             id: row.id,
             title: row.title,
             owner: row.owner,
-            isPublic: row.isPublic,
+            access: row.access,
             isHidden: row.hiddenAt !== null,
             reports: row.reports.map((report) => ({
               id: report.id,

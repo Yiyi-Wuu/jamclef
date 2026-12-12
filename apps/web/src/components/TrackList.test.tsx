@@ -37,7 +37,7 @@ function render(list: TrackInfo[] = tracks, initialOpenStripId: string | null = 
     <TrackList
       tracks={list}
       loopDuration={8}
-      timing={{ bpm: 120, beatsPerBar: 4, bars: 4 }}
+      timing={{ bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 }}
       getPlayhead={() => null}
       fixedTrackIds={["loop"]}
       onVolumeChange={noop}
@@ -135,7 +135,7 @@ describe("TrackList reviews", () => {
       <TrackList
         tracks={tracks}
         loopDuration={8}
-        timing={{ bpm: 120, beatsPerBar: 4, bars: 4 }}
+        timing={{ bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 }}
         getPlayhead={() => null}
         fixedTrackIds={["loop"]}
         onVolumeChange={noop}

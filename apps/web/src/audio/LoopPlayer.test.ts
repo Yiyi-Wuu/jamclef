@@ -1,6 +1,7 @@
 // Tests the player's plumbing with a fake AudioContext, since tests run in
 // Node, which has no real audio. Timing math is tested in timing.test.ts.
 import { describe, expect, it, vi } from "vitest";
+import { meterLevel } from "./meter";
 import { LOOP_TRACK_ID, LoopPlayer } from "./LoopPlayer";
 
 function makeFakeSource() {
@@ -56,6 +57,11 @@ function makeFakeContext() {
       gains.push(gain);
       return gain;
     }),
+    // Every reading is a steady signal at a quarter of full scale.
+    createAnalyser: vi.fn(() => ({
+      fftSize: 2048,
+      getFloatTimeDomainData: vi.fn((samples: Float32Array) => samples.fill(0.25)),
+    })),
   };
 
   return { context, sources, gains };
@@ -136,6 +142,39 @@ describe("LoopPlayer", () => {
     const [when, offset] = sources[1]?.start.mock.calls[0] ?? [];
     expect(when).toBeGreaterThanOrEqual(context.currentTime);
     expect(offset).toBeCloseTo((when - startedAt) % 8);
+  });
+
+  it("puts a deleted layer back in its old place with its settings", () => {
+    const { player } = makePlayer();
+    player.addLayer("a", "Bass", layerBuffer);
+    player.addLayer("b", "Keys", layerBuffer);
+    player.setVolume("a", 0.4);
+    player.setMuted("a", true);
+    const before = player.snapshot();
+
+    player.removeLayer("a");
+    player.rename("b", "Piano");
+    player.addLayer("c", "Take 3", layerBuffer);
+    player.restore(before);
+
+    expect(player.getTracks().map((track) => [track.id, track.name])).toEqual([
+      [LOOP_TRACK_ID, "Beat"],
+      ["a", "Bass"],
+      ["b", "Keys"],
+    ]);
+    expect(player.getTracks()[1]).toMatchObject({ volume: 0.4, muted: true });
+  });
+
+  it("reads a track's level through a listening branch, made once", () => {
+    const { player, context, gains } = makePlayer();
+    const first = player.level(LOOP_TRACK_ID);
+    player.level(LOOP_TRACK_ID);
+
+    expect(first).toBeCloseTo(meterLevel(new Float32Array(1).fill(0.25)));
+    expect(context.createAnalyser).toHaveBeenCalledTimes(1);
+    // The analyser hangs off the track's gain; nothing else is rewired.
+    expect(gains[0]?.connect).toHaveBeenCalledTimes(2);
+    expect(player.level("no-such-track")).toBe(0);
   });
 
   it("rejects a layer that isn't exactly one loop long", () => {

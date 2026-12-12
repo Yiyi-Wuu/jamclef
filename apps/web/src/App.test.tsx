@@ -5,7 +5,7 @@ import { App } from "./App";
 const LOOP = {
   title: "Sample beat",
   url: "/loop.wav",
-  timing: { bpm: 120, beatsPerBar: 4, bars: 4 },
+  timing: { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 },
 };
 
 describe("App", () => {

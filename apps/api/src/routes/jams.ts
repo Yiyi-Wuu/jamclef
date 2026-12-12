@@ -4,16 +4,18 @@
 //   POST  /cover-uploads                  a link for uploading one cover picture
 //   POST  /jams                           save a new jam with all its layers, all or nothing
 //   POST  /jams/:id/layers                add one layer to the end of a jam
-//   PATCH /jams/:id                       the owner lists or unlists the jam on Explore
+//   PATCH /jams/:id                       the owner changes who can open the jam
 //   PUT   /jams/:id/cover                 the owner sets or removes the cover picture
 //   PATCH /jams/:id/layers/:layerId       the owner approves or declines a layer
+//   PUT   /jams/:id/layers/:layerId/name  the layer's author or the jam's owner renames it
 //   GET   /jams/:id                       load a jam with the layers the viewer may see
 //   POST  /jams/:id/reports               flag a jam for moderators
 //
-// A jam hidden by a moderator acts as if it doesn't exist (404), except for
-// its owner and moderators.
+// Who may open a jam or add to it is decided in access.ts. A jam someone
+// can't open acts as if it doesn't exist (404), so its link reveals nothing.
 //
-// Saving needs a signed-in user; loading doesn't, so share links work for anyone.
+// Saving needs a signed-in user; loading doesn't, so links to public and
+// link-only jams work for anyone.
 // Each saved audio file also gets an AudioFile row and a job for the worker,
 // which makes a smaller FLAC copy (see audioJobs.ts).
 // Each route lists its schemas, so Fastify rejects bad requests with a 400
@@ -31,6 +33,7 @@ import {
   layerSchema,
   loopSeconds,
   mixProblem,
+  renameLayerRequestSchema,
   reviewLayerRequestSchema,
   setCoverRequestSchema,
   updateJamRequestSchema,
@@ -38,7 +41,9 @@ import {
 import type { Jam, Layer, Person } from "@jamclef/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { isAdmin, requireViewer, viewerOf } from "../auth";
+import { canAddLayers, roleIn } from "../access";
+import { toBeatUnit } from "../beatUnit";
+import { requireViewer, viewerOf } from "../auth";
 import { RATE_LIMITS } from "../rateLimits";
 import type { AppDeps } from "../app";
 import type { AudioJobs } from "../audioJobs";
@@ -73,7 +78,7 @@ const JPEG_START = [0xff, 0xd8, 0xff];
 const COVER_PROBLEM = "The cover picture hasn't been uploaded, or isn't a JPEG.";
 
 /** Whether the file at `key` arrived and starts like a JPEG picture. */
-async function isUploadedJpeg(audio: AudioStore, key: string): Promise<boolean> {
+export async function isUploadedJpeg(audio: AudioStore, key: string): Promise<boolean> {
   const start = await audio.readStart(key, JPEG_START.length);
   return start !== null && JPEG_START.every((byte, i) => start[i] === byte);
 }
@@ -208,7 +213,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
           });
         });
         await queueAudio(jobs, keys, request.log);
-        return reply.code(201).send(await toJam(row, audio));
+        return reply.code(201).send(await toJam(row, audio, true));
       },
     );
 
@@ -223,6 +228,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
             201: layerSchema,
             400: errorResponseSchema,
             401: errorResponseSchema,
+            403: errorResponseSchema,
             404: errorResponseSchema,
           },
         },
@@ -232,11 +238,18 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
         const jam = await db.jam.findUnique({
           where: { id: request.params.id },
         });
-        if (!jam || (jam.hiddenAt && jam.ownerId !== viewer.id)) {
-          return reply.code(404).send({ error: "Jam not found." });
+        const role = jam ? await roleIn(db, jam, viewer) : "none";
+        if (!jam || role === "none") return reply.code(404).send({ error: "Jam not found." });
+        if (!canAddLayers(role)) {
+          return reply
+            .code(403)
+            .send({ error: "The owner has let you listen to this jam, but not add layers." });
         }
         const { name, kind, mix, audioKey } = request.body;
-        const problem = mixProblem(mix, loopSeconds(jam));
+        const problem = mixProblem(
+          mix,
+          loopSeconds({ ...jam, beatUnit: toBeatUnit(jam.beatUnit) }),
+        );
         if (problem) return reply.code(400).send({ error: problem });
 
         if ((await audio.size(audioKey)) === null) {
@@ -289,7 +302,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
         }
         const row = await db.jam.update({
           where: { id: jam.id },
-          data: { isPublic: request.body.isPublic },
+          data: { access: request.body.access },
           include: {
             owner: PERSON,
             audio: AUDIO,
@@ -300,7 +313,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
             },
           },
         });
-        return reply.send(await toJam(row, audio));
+        return reply.send(await toJam(row, audio, true));
       },
     );
 
@@ -349,7 +362,7 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
             },
           },
         });
-        return reply.send(await toJam(row, audio));
+        return reply.send(await toJam(row, audio, true));
       },
     );
 
@@ -386,6 +399,46 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
       },
     );
 
+    app.put(
+      "/jams/:id/layers/:layerId/name",
+      {
+        config: SAVE_LIMIT,
+        schema: {
+          params: layerParamsSchema,
+          body: renameLayerRequestSchema,
+          response: {
+            200: layerSchema,
+            400: errorResponseSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+            404: errorResponseSchema,
+          },
+        },
+      },
+      async (request, reply) => {
+        const viewer = await requireViewer(auth, request);
+        const layer = await db.layer.findFirst({
+          where: { id: request.params.layerId, jamId: request.params.id },
+          include: { jam: true },
+        });
+        // Someone who can't open the jam can't learn its layers exist either.
+        if (!layer || (await roleIn(db, layer.jam, viewer)) === "none") {
+          return reply.code(404).send({ error: "Layer not found." });
+        }
+        if (layer.authorId !== viewer.id && layer.jam.ownerId !== viewer.id) {
+          return reply.code(403).send({
+            error: "Only the person who made the layer or the jam's owner can rename it.",
+          });
+        }
+        const row = await db.layer.update({
+          where: { id: layer.id },
+          data: { name: request.body.name },
+          include: LAYER_INCLUDE,
+        });
+        return reply.send(await toLayer(row, audio));
+      },
+    );
+
     app.get(
       "/jams/:id",
       {
@@ -408,10 +461,9 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
             },
           },
         });
-        const hiddenFromViewer =
-          row?.hiddenAt && viewer?.id !== row.ownerId && !(await isAdmin(db, viewer));
-        if (!row || hiddenFromViewer) return reply.code(404).send({ error: "Jam not found." });
-        return reply.send(await toJam(row, audio));
+        const role = row ? await roleIn(db, row, viewer) : "none";
+        if (!row || role === "none") return reply.code(404).send({ error: "Jam not found." });
+        return reply.send(await toJam(row, audio, canAddLayers(role)));
       },
     );
 
@@ -434,7 +486,9 @@ export function jamRoutes({ db, audio, auth, jobs }: AppDeps): FastifyPluginAsyn
       async (request, reply) => {
         const viewer = await requireViewer(auth, request);
         const jam = await db.jam.findUnique({ where: { id: request.params.id } });
-        if (!jam || jam.hiddenAt) return reply.code(404).send({ error: "Jam not found." });
+        if (!jam || jam.hiddenAt || (await roleIn(db, jam, viewer)) === "none") {
+          return reply.code(404).send({ error: "Jam not found." });
+        }
         if (jam.ownerId === viewer.id) {
           return reply.code(400).send({ error: "You can't report your own jam." });
         }
@@ -486,18 +540,28 @@ export async function toLayer(row: LayerWithAuthor, audio: AudioStore): Promise<
   };
 }
 
-/** Turns a jam row and its layer rows into the API's jam shape. */
+/**
+ * Turns a jam row and its layer rows into the API's jam shape.
+ * `addLayers` says whether the viewer may add layers.
+ */
 export async function toJam(
   row: JamRow & { owner: Person; audio: AudioInfo; layers: LayerWithAuthor[] },
   audio: AudioStore,
+  addLayers: boolean,
 ): Promise<Jam> {
   return {
     id: row.id,
     title: row.title,
     owner: row.owner,
-    isPublic: row.isPublic,
+    access: row.access,
     isHidden: row.hiddenAt !== null,
-    timing: { bpm: row.bpm, beatsPerBar: row.beatsPerBar, bars: row.bars },
+    canAddLayers: addLayers,
+    timing: {
+      bpm: row.bpm,
+      beatsPerBar: row.beatsPerBar,
+      beatUnit: toBeatUnit(row.beatUnit),
+      bars: row.bars,
+    },
     audioUrl: await audio.downloadUrl(row.audioKey),
     flacUrl: await flacUrlOf(row.audio, audio),
     loudnessLufs: row.audio.loudnessLufs,

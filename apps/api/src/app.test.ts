@@ -12,7 +12,9 @@ import { fakeAudioJobs, fakeAudioStore } from "./test/helpers";
  */
 function fakeDeps() {
   const auth = {
-    api: { getSession: async () => ({ user: { id: "user-1", name: "Ada" } }) },
+    api: {
+      getSession: async () => ({ user: { id: "user-1", name: "Ada", email: "ada@example.com" } }),
+    },
   } as unknown as Auth;
   return { db: {} as Db, audio: fakeAudioStore().store, auth, jobs: fakeAudioJobs().jobs };
 }

@@ -29,7 +29,7 @@ const files: AudioFiles = {
 const deps = { db, files, ffmpegPath: FFMPEG };
 
 beforeEach(async () => {
-  await db.$executeRaw`TRUNCATE "Report", "Layer", "Jam", "AudioFile"`;
+  await db.$executeRaw`TRUNCATE "JamMember", "Report", "Layer", "Jam", "AudioFile"`;
   stored = new Map();
   reads = 0;
 });

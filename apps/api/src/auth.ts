@@ -51,14 +51,19 @@ export function createAuth(db: Db, env: NodeJS.ProcessEnv = process.env) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
+/** The signed-in user. The email (lowercase) finds the jams they were added to; it's never sent to others. */
+export type Viewer = Person & { email: string };
+
 /** The signed-in user who sent this request, or null when nobody is signed in. */
-export async function viewerOf(auth: Auth, request: FastifyRequest): Promise<Person | null> {
+export async function viewerOf(auth: Auth, request: FastifyRequest): Promise<Viewer | null> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-  return session ? { id: session.user.id, name: session.user.name } : null;
+  if (!session) return null;
+  const { id, name, email } = session.user;
+  return { id, name, email: email.toLowerCase() };
 }
 
 /** Like viewerOf, but answers 401 when nobody is signed in. */
-export async function requireViewer(auth: Auth, request: FastifyRequest): Promise<Person> {
+export async function requireViewer(auth: Auth, request: FastifyRequest): Promise<Viewer> {
   const viewer = await viewerOf(auth, request);
   if (!viewer) throw Object.assign(new Error("Sign in first."), { statusCode: 401 });
   return viewer;
@@ -72,7 +77,7 @@ export async function isAdmin(db: Db, viewer: Person | null): Promise<boolean> {
 }
 
 /** Like requireViewer, but also answers 403 unless the user is a moderator. */
-export async function requireAdmin(auth: Auth, db: Db, request: FastifyRequest): Promise<Person> {
+export async function requireAdmin(auth: Auth, db: Db, request: FastifyRequest): Promise<Viewer> {
   const viewer = await requireViewer(auth, request);
   if (!(await isAdmin(db, viewer))) {
     throw Object.assign(new Error("Only moderators can do that."), { statusCode: 403 });

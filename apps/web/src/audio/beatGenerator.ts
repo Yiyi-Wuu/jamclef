@@ -5,6 +5,7 @@
 // Generating the beat instead of using recorded drums means no copyright
 // questions, no files to download, and a length that matches the loop to the
 // exact sample.
+import { beatSeconds } from "@jamclef/shared";
 import { loopFramesFor } from "./newLoop";
 import type { LoopTiming } from "./timing";
 
@@ -64,8 +65,8 @@ export function randomPattern(beatsPerBar: number, random: () => number): BeatPa
  */
 export function generateBeat(timing: LoopTiming, sampleRate: number, seed: number): Float32Array {
   const random = seededRandom(seed);
-  const beatSeconds = 60 / timing.bpm;
-  const stepSeconds = beatSeconds / STEPS_PER_BEAT;
+  const beatLength = beatSeconds(timing);
+  const stepSeconds = beatLength / STEPS_PER_BEAT;
   const length = loopFramesFor(timing, sampleRate);
   const out = new Float32Array(length);
 

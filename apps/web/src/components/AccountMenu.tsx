@@ -11,6 +11,9 @@ interface AccountMenuProps {
 
 const LEAVE_WARNING = "Your unsaved layers will be lost. Continue?";
 
+/** Sent on window when the profile picture changes, so the menu shows the new one. */
+export const PHOTO_CHANGED = "jamclef:photo-changed";
+
 /** Signs out after checking about unsaved work. */
 export function signOut(unsavedWork: boolean) {
   if (unsavedWork && !window.confirm(LEAVE_WARNING)) return;
@@ -21,6 +24,8 @@ export function AccountMenu({ unsavedWork = false }: AccountMenuProps) {
   const { data: session, isPending } = authClient.useSession();
   const [open, setOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Undefined until the server answers, so Google's photo doesn't flash first.
+  const [photoUrl, setPhotoUrl] = useState<string | null | undefined>(undefined);
   const menuRef = useRef<HTMLDivElement>(null);
   const userId = session?.user.id;
 
@@ -29,11 +34,19 @@ export function AccountMenu({ unsavedWork = false }: AccountMenuProps) {
     if (!userId) return;
     let cancelled = false;
     getMe().then(
-      (me) => !cancelled && setIsAdmin(me.isAdmin),
+      (me) => {
+        if (cancelled) return;
+        setIsAdmin(me.isAdmin);
+        setPhotoUrl(me.photoUrl);
+      },
       () => {},
     );
+    const photoChanged = (event: Event) =>
+      setPhotoUrl((event as CustomEvent<string | null>).detail);
+    window.addEventListener(PHOTO_CHANGED, photoChanged);
     return () => {
       cancelled = true;
+      window.removeEventListener(PHOTO_CHANGED, photoChanged);
     };
   }, [userId]);
 
@@ -85,9 +98,11 @@ export function AccountMenu({ unsavedWork = false }: AccountMenuProps) {
         aria-controls="account-dropdown"
         onClick={() => setOpen(!open)}
       >
-        {user.image && (
+        {photoUrl ? (
           // Google's photo links can refuse requests that say which site they came from.
-          <img className="account-photo" src={user.image} alt="" referrerPolicy="no-referrer" />
+          <img className="account-photo" src={photoUrl} alt="" referrerPolicy="no-referrer" />
+        ) : (
+          <span className="account-photo is-empty" aria-hidden="true" />
         )}
         <span className="account-name">{user.name}</span>
         <span aria-hidden="true">▾</span>

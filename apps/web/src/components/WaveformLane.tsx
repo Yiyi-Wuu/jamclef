@@ -22,6 +22,7 @@
 // While dragging only the drawing changes. The sound changes when the drag
 // ends, so the audio doesn't restart on every mouse movement.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { beatSeconds } from "@jamclef/shared";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { cutLoop } from "../audio/layerBuffer";
 import { formatOffset, signedOffset, snapToBeat, wrapTime } from "../audio/layerOffset";
@@ -114,7 +115,7 @@ export function WaveformLane({
     return computePeaks([cutLoop(fullAudio, from, buffer.length)], PEAK_COLUMNS);
   }, [previewStart, fullAudio, buffer]);
   const peaks = previewPeaks ?? bufferPeaks;
-  const beatLength = 60 / timing.bpm;
+  const beatLength = beatSeconds(timing);
   const beatsPerLoop = timing.beatsPerBar * timing.bars;
   // Uploads never rotate: their offset stays 0 and they slide instead.
   const shownOffset = slides ? 0 : (draftOffset ?? offset);
@@ -132,7 +133,8 @@ export function WaveformLane({
     const styles = getComputedStyle(canvas);
     const gridColor = styles.getPropertyValue("--border");
     const barColor = styles.getPropertyValue("--text-muted");
-    const waveColor = styles.getPropertyValue(movable ? "--accent" : "--text-muted");
+    const waveColor =
+      styles.getPropertyValue("--track-color") || styles.getPropertyValue("--accent");
     const toX = (time: number) => (time / loopDuration) * size.width;
 
     // Beat lines, with a stronger line at the start of each bar.

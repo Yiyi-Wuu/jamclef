@@ -10,16 +10,55 @@ export const MAX_TITLE_LENGTH = 100;
 export const MAX_LAYER_NAME_LENGTH = 100;
 /** Most layers one jam can be saved with. */
 export const MAX_LAYERS_PER_JAM = 30;
+export const MIN_BPM = 30;
+export const MAX_BPM = 300;
+export const MAX_BEATS_PER_BAR = 16;
+
+/**
+ * The bottom number of a time signature: which note one beat is. 4 is a
+ * quarter note (4/4, 3/4), 8 an eighth note (6/8, 7/8).
+ */
+export const BEAT_UNITS = [2, 4, 8, 16] as const;
+export type BeatUnit = (typeof BEAT_UNITS)[number];
+const beatUnitSchema = z.literal(BEAT_UNITS);
+
+/**
+ * A loop's tempo and time signature. Like music software such as Ableton
+ * and Logic, `bpm` counts quarter notes per minute whatever the signature.
+ */
+export interface TimingFacts {
+  bpm: number;
+  /** The top number of the time signature. */
+  beatsPerBar: number;
+  beatUnit: BeatUnit;
+  bars: number;
+}
+
+/**
+ * Seconds that one beat (one `beatUnit` note) lasts. `bpm` counts quarter
+ * notes, so an eighth-note beat is half a quarter: at 120 BPM a quarter is
+ * 0.5 s and an eighth 0.25 s.
+ */
+export function beatSeconds(timing: Pick<TimingFacts, "bpm" | "beatUnit">): number {
+  const quarterSeconds = 60 / timing.bpm;
+  return quarterSeconds * (4 / timing.beatUnit);
+}
 
 /** Seconds that one pass of the loop lasts. */
-export function loopSeconds(timing: { bpm: number; beatsPerBar: number; bars: number }): number {
-  return (60 / timing.bpm) * timing.beatsPerBar * timing.bars;
+export function loopSeconds(timing: TimingFacts): number {
+  return beatSeconds(timing) * timing.beatsPerBar * timing.bars;
+}
+
+/** The time signature as musicians write it, such as "6/8". */
+export function timeSignature(timing: Pick<TimingFacts, "beatsPerBar" | "beatUnit">): string {
+  return `${timing.beatsPerBar}/${timing.beatUnit}`;
 }
 
 export const loopTimingSchema = z
   .object({
-    bpm: z.number().min(30).max(300),
-    beatsPerBar: z.int().min(1).max(16),
+    bpm: z.number().min(MIN_BPM).max(MAX_BPM),
+    beatsPerBar: z.int().min(1).max(MAX_BEATS_PER_BAR),
+    beatUnit: beatUnitSchema,
     bars: z.int().min(1).max(64),
   })
   .refine((timing) => loopSeconds(timing) <= MAX_LOOP_SECONDS, {
@@ -116,6 +155,19 @@ export const updateProfileSchema = z
 export type UpdateProfile = z.infer<typeof updateProfileSchema>;
 
 /** A signed-in user, as shown next to the jams and layers they made. */
+/**
+ * Who can open a jam, like a Google Doc's "General access":
+ * - private: only the owner and the people they added
+ * - link: anyone with the link; not listed anywhere
+ * - public: anyone, and listed on the Explore page
+ */
+export const jamAccessSchema = z.enum(["private", "link", "public"]);
+export type JamAccess = z.infer<typeof jamAccessSchema>;
+
+/** What someone added to a private jam may do. Their layers still need approval. */
+export const memberRoleSchema = z.enum(["listener", "contributor"]);
+export type MemberRole = z.infer<typeof memberRoleSchema>;
+
 export const personSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -152,10 +204,11 @@ export const jamSchema = z.object({
   id: z.uuid(),
   title: titleSchema,
   owner: personSchema,
-  /** Listed on the Explore page. Otherwise only people with the link find it. */
-  isPublic: z.boolean(),
+  access: jamAccessSchema,
   /** Hidden by a moderator. Then only its owner and moderators can open it. */
   isHidden: z.boolean(),
+  /** Whether the viewer may add layers: signed in, and not only a listener. */
+  canAddLayers: z.boolean(),
   timing: loopTimingSchema,
   audioUrl: z.url(),
   /** The loop's FLAC copy, like a layer's `flacUrl`. */
@@ -176,17 +229,49 @@ export const pageQuerySchema = z.object({
   cursor: z.uuid().optional(),
 });
 
+/** Longest search text the Explore page sends. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * Search and filters for the Explore page. `q` matches part of a jam's title
+ * or its owner's name, ignoring case. Every filter is optional. Numbers
+ * arrive as text in a URL, so they're converted here.
+ */
+/** How far back the Explore page's "Posted" filter can look, in days. */
+export const POSTED_WITHIN_DAYS = { day: 1, week: 7, month: 30, year: 365 } as const;
+export type PostedWithin = keyof typeof POSTED_WITHIN_DAYS;
+const postedWithinSchema = z.enum(["day", "week", "month", "year"]);
+
+export const jamSearchSchema = z
+  .object({
+    q: z.string().trim().max(MAX_SEARCH_LENGTH).optional(),
+    bpmMin: z.coerce.number().min(MIN_BPM).max(MAX_BPM).optional(),
+    bpmMax: z.coerce.number().min(MIN_BPM).max(MAX_BPM).optional(),
+    beatsPerBar: z.coerce.number().int().min(1).max(MAX_BEATS_PER_BAR).optional(),
+    beatUnit: z.coerce.number().pipe(beatUnitSchema).optional(),
+    postedWithin: postedWithinSchema.optional(),
+  })
+  .refine((search) => !search.bpmMin || !search.bpmMax || search.bpmMin <= search.bpmMax, {
+    message: "The lowest BPM must be at most the highest",
+  });
+export type JamSearch = z.infer<typeof jamSearchSchema>;
+
+/** The Explore page's query: a page of jams matching the search. */
+export const exploreQuerySchema = z.intersection(pageQuerySchema, jamSearchSchema);
+export type ExploreQuery = z.infer<typeof exploreQuerySchema>;
+
 /**
  * Which of the viewer's lists to fetch: `owner` for jams they started,
- * `contributor` for other people's jams they've added layers to.
+ * `contributor` for other people's jams they've added layers to, `shared`
+ * for private jams someone added them to.
  */
 export const jamListQuerySchema = pageQuerySchema.extend({
-  role: z.enum(["owner", "contributor"]),
+  role: z.enum(["owner", "contributor", "shared"]),
 });
 export type JamListQuery = z.infer<typeof jamListQuerySchema>;
 
 /**
- * Which jams a list shows: the viewer's two lists, everyone's public jams,
+ * Which jams a list shows: the viewer's own lists, everyone's public jams,
  * or the public jams of people the viewer follows.
  */
 export type JamListKind = JamListQuery["role"] | "public" | "feed";
@@ -196,14 +281,14 @@ export type JamListKind = JamListQuery["role"] | "public" | "feed";
  * - owner: approvedLayers and pendingLayers count everyone's layers; the
  *   pending ones are waiting for the viewer.
  * - contributor: all three count only the viewer's own layers.
- * - public: only approvedLayers, which everyone can hear.
+ * - public, feed and shared: only approvedLayers, which everyone can hear.
  */
 export const jamSummarySchema = z.object({
   id: z.uuid(),
   title: titleSchema,
   owner: personSchema,
   timing: loopTimingSchema,
-  isPublic: z.boolean(),
+  access: jamAccessSchema,
   isHidden: z.boolean(),
   approvedLayers: z.int().min(0),
   pendingLayers: z.int().min(0),
@@ -222,11 +307,17 @@ export const jamListSchema = z.object({
 });
 export type JamList = z.infer<typeof jamListSchema>;
 
-/** What the jam's owner sends to list or unlist a jam on the Explore page. */
+/** What the jam's owner sends to change who can open the jam. */
 export const updateJamRequestSchema = z.object({
-  isPublic: z.boolean(),
+  access: jamAccessSchema,
 });
 export type UpdateJamRequest = z.infer<typeof updateJamRequestSchema>;
+
+/** What the layer's author or the jam's owner sends to rename a saved layer. */
+export const renameLayerRequestSchema = z.object({
+  name: layerNameSchema,
+});
+export type RenameLayerRequest = z.infer<typeof renameLayerRequestSchema>;
 
 /** What the jam's owner sends to approve or decline a layer. */
 export const reviewLayerRequestSchema = z.object({
@@ -306,6 +397,10 @@ export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 /** The signed-in user, with what they're allowed to do. */
 export const meSchema = personSchema.extend({
   isAdmin: z.boolean(),
+  /** Their uploaded profile picture, else their Google photo, else null. */
+  photoUrl: z.url().nullable(),
+  /** True when photoUrl is a picture they uploaded, which they can remove. */
+  hasUploadedPhoto: z.boolean(),
 });
 export type Me = z.infer<typeof meSchema>;
 
@@ -336,7 +431,7 @@ export const reportedJamSchema = z.object({
   id: z.uuid(),
   title: titleSchema,
   owner: personSchema,
-  isPublic: z.boolean(),
+  access: jamAccessSchema,
   isHidden: z.boolean(),
   reports: z.array(reportSchema),
 });
@@ -370,3 +465,31 @@ export const moderateJamRequestSchema = z.object({
   action: z.enum(["hide", "dismiss", "unhide"]),
 });
 export type ModerateJamRequest = z.infer<typeof moderateJamRequestSchema>;
+
+/** Most people the owner can add to one jam. */
+export const MAX_JAM_MEMBERS = 50;
+
+/** Someone added to a jam. Only the email is shown, so adding one never reveals who uses JamClef. */
+export const jamMemberSchema = z.object({
+  email: z.email(),
+  role: memberRoleSchema,
+});
+export type JamMember = z.infer<typeof jamMemberSchema>;
+
+export const jamMemberListSchema = z.object({
+  members: z.array(jamMemberSchema),
+});
+export type JamMemberList = z.infer<typeof jamMemberListSchema>;
+
+/** What the owner sends to add someone, or change their role. */
+export const addMemberRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  role: memberRoleSchema,
+});
+export type AddMemberRequest = z.infer<typeof addMemberRequestSchema>;
+
+/** What the website sends to set or remove the signed-in user's profile picture. */
+export const setAvatarRequestSchema = z.object({
+  avatarKey: coverKeySchema.nullable(),
+});
+export type SetAvatarRequest = z.infer<typeof setAvatarRequestSchema>;

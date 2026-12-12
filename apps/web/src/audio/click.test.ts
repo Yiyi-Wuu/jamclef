@@ -5,7 +5,7 @@ import { makeClickSamples } from "./click";
 // 120 BPM: a beat is 4000 samples. 2/4, 2 bars: 4 beats, 16000 samples.
 const RATE = 8000;
 const BEAT = 4000;
-const timing = { bpm: 120, beatsPerBar: 2, bars: 2 };
+const timing = { bpm: 120, beatsPerBar: 2, beatUnit: 4 as const, bars: 2 };
 
 function loudAt(samples: Float32Array, from: number, to: number): boolean {
   return samples.subarray(from, to).some((value) => Math.abs(value) > 0.01);

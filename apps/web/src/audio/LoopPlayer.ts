@@ -20,7 +20,14 @@
 // - Any layer can be trimmed to a window on the loop's timeline that stays put while the
 //   audio moves. The player plays a copy with both built in (see renderClip)
 //   and keeps the original so both can be changed again.
+// - snapshot() and restore() save and bring back the whole mix, for undo.
+//   Restoring re-adds deleted layers through addLayer(), so they join a
+//   playing mix in sync like any new layer.
+// - level() reads how loud a track is right now, for its meter. The first
+//   call adds an AnalyserNode as a side branch after the track's GainNode; it
+//   only listens, so it changes nothing about what plays or when.
 import { createLayerBuffer } from "./layerBuffer";
+import { meterLevel } from "./meter";
 import { wrapTime } from "./layerOffset";
 import { chooseStartTime } from "./timing";
 import { clampTrim, isTrimmed, renderClip, type Trim } from "./trim";
@@ -61,7 +68,32 @@ interface Track extends TrackInfo {
   /** Brings the track to a matched loudness. Multiplies `volume`. */
   loudnessGain: number;
   source: AudioBufferSourceNode | null;
+  /** Listens for the meter. Made on the first level() call. */
+  analyser: AnalyserNode | null;
+  /** Reused for each level() reading. */
+  meterSamples: Float32Array<ArrayBuffer> | null;
 }
+
+/** Everything needed to put one track back as it was, for undo. */
+export interface TrackState {
+  id: string;
+  name: string;
+  buffer: AudioBuffer;
+  fullAudio: Float32Array | null;
+  audioStart: number;
+  volume: number;
+  muted: boolean;
+  offset: number;
+  trimStart: number;
+  trimEnd: number;
+  loudnessGain: number;
+}
+
+/** The whole mix at one moment, in track order. */
+export type MixSnapshot = readonly TrackState[];
+
+/** Samples per meter reading: about 20 ms at 48 kHz, close to one screen frame. */
+const METER_WINDOW = 1024;
 
 // How quickly volume changes take effect. A tiny fade avoids clicks.
 const VOLUME_SMOOTHING_SECONDS = 0.01;
@@ -158,6 +190,23 @@ export class LoopPlayer {
     gain.cancelScheduledValues(this.context.currentTime);
     gain.setValueAtTime(1, this.context.currentTime);
     gain.setValueAtTime(0, until);
+  }
+
+  /**
+   * How loud a track is right now, after its volume and mute, from 0 to 1.
+   * For meters, read once per screen frame.
+   */
+  level(id: string): number {
+    const track = this.tracks.get(id);
+    if (!track) return 0;
+    if (!track.analyser || !track.meterSamples) {
+      track.analyser = this.context.createAnalyser();
+      track.analyser.fftSize = METER_WINDOW;
+      track.gain.connect(track.analyser);
+      track.meterSamples = new Float32Array(METER_WINDOW);
+    }
+    track.analyser.getFloatTimeDomainData(track.meterSamples);
+    return meterLevel(track.meterSamples);
   }
 
   getTracks(): TrackInfo[] {
@@ -257,6 +306,56 @@ export class LoopPlayer {
     track.playBuffer = unchanged ? track.buffer : this.clipCopy(track.buffer, trim, track.offset);
   }
 
+  rename(id: string, name: string): void {
+    const track = this.tracks.get(id);
+    if (track) track.name = name;
+  }
+
+  /** The whole mix as it is now. Audio buffers are shared, not copied. */
+  snapshot(): MixSnapshot {
+    return [...this.tracks.values()].map((track) => ({
+      id: track.id,
+      name: track.name,
+      buffer: track.buffer,
+      fullAudio: track.fullAudio,
+      audioStart: track.audioStart,
+      volume: track.volume,
+      muted: track.muted,
+      offset: track.offset,
+      trimStart: track.trimStart,
+      trimEnd: track.trimEnd,
+      loudnessGain: track.loudnessGain,
+    }));
+  }
+
+  /**
+   * Puts the mix back as it was in `snapshot`: removes layers added since,
+   * re-adds deleted ones, restores every setting and the track order.
+   */
+  restore(snapshot: MixSnapshot): void {
+    const keep = new Set(snapshot.map((state) => state.id));
+    for (const id of [...this.tracks.keys()]) {
+      if (!keep.has(id)) this.removeLayer(id);
+    }
+    for (const state of snapshot) {
+      if (!this.tracks.has(state.id)) {
+        this.addLayer(state.id, state.name, state.buffer, state.fullAudio);
+      }
+      this.rename(state.id, state.name);
+      if (state.fullAudio) this.setAudioStart(state.id, state.audioStart);
+      else this.setOffset(state.id, state.offset);
+      this.setTrim(state.id, state.trimStart, state.trimEnd);
+      this.setVolume(state.id, state.volume);
+      this.setMuted(state.id, state.muted);
+      this.setLoudnessGain(state.id, state.loudnessGain);
+    }
+    // A Map lists in the order entries were added, so rebuild it in the
+    // snapshot's order to put a re-added layer back in its old place.
+    const ordered = snapshot.flatMap((state) => this.tracks.get(state.id) ?? []);
+    this.tracks.clear();
+    for (const track of ordered) this.tracks.set(track.id, track);
+  }
+
   removeLayer(id: string): void {
     const track = this.tracks.get(id);
     if (!track || id === LOOP_TRACK_ID) return;
@@ -354,6 +453,8 @@ export class LoopPlayer {
       trimStart: 0,
       trimEnd: buffer.duration,
       source: null,
+      analyser: null,
+      meterSamples: null,
     };
   }
 

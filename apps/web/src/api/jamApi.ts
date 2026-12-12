@@ -11,6 +11,7 @@ import {
   errorResponseSchema,
   hiddenJamListSchema,
   jamListSchema,
+  jamMemberListSchema,
   meSchema,
   reportedJamListSchema,
   jamSchema,
@@ -22,8 +23,11 @@ import type {
   Jam,
   JamList,
   JamListQuery,
+  JamMemberList,
+  MemberRole,
   CreateReportRequest,
   FollowStatus,
+  JamSearch,
   HiddenJamList,
   Me,
   ModerateJamRequest,
@@ -113,6 +117,11 @@ export function addLayer(jamId: string, body: CreateLayerRequest): Promise<Layer
 }
 
 /** The jam's owner approves or declines a layer someone else added. */
+/** The layer's author or the jam's owner renames a saved layer. */
+export function renameLayer(jamId: string, layerId: string, name: string): Promise<Layer> {
+  return sendJson("PUT", `/jams/${jamId}/layers/${layerId}/name`, { name }, layerSchema);
+}
+
 export function reviewLayer(
   jamId: string,
   layerId: string,
@@ -131,9 +140,14 @@ export function listJams(role: JamListQuery["role"], cursor?: string): Promise<J
   return call(`/me/jams?${query}`, { method: "GET" }, jamListSchema);
 }
 
-/** One page of everyone's public jams, newest first. */
-export function exploreJams(cursor?: string): Promise<JamList> {
-  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+/** One page of everyone's public jams matching `search`, newest first. */
+export function exploreJams(cursor?: string, search: JamSearch = {}): Promise<JamList> {
+  const params = new URLSearchParams();
+  if (cursor) params.set("cursor", cursor);
+  for (const [name, value] of Object.entries(search)) {
+    if (value !== undefined && value !== "") params.set(name, String(value));
+  }
+  const query = params.size > 0 ? `?${params}` : "";
   return call(`/jams${query}`, { method: "GET" }, jamListSchema);
 }
 
@@ -157,7 +171,7 @@ export function setFollowing(userId: string, following: boolean): Promise<void> 
   );
 }
 
-/** The owner lists or unlists their jam on the Explore page. */
+/** The owner changes who can open their jam. */
 export function updateJam(jamId: string, changes: UpdateJamRequest): Promise<Jam> {
   return sendJson("PATCH", `/jams/${jamId}`, changes, jamSchema);
 }
@@ -165,9 +179,29 @@ export function updateJam(jamId: string, changes: UpdateJamRequest): Promise<Jam
 /** For answers with no body (HTTP 204). */
 const NO_CONTENT: Parser<void> = { parse: () => undefined };
 
-/** The signed-in user, and whether they're a moderator. */
+/** The signed-in user, whether they're a moderator, and their photo. */
 export function getMe(): Promise<Me> {
   return call("/me", { method: "GET" }, meSchema);
+}
+
+/** Sets the signed-in user's profile picture (uploaded with uploadCover), or removes it with null. */
+export function setAvatar(avatarKey: string | null): Promise<Me> {
+  return sendJson("PUT", "/me/avatar", { avatarKey }, meSchema);
+}
+
+/** The owner: the people a jam is shared with. */
+export function listMembers(jamId: string): Promise<JamMemberList> {
+  return call(`/jams/${jamId}/members`, { method: "GET" }, jamMemberListSchema);
+}
+
+/** The owner adds someone to a jam by email, or changes their role. */
+export function shareJam(jamId: string, email: string, role: MemberRole): Promise<JamMemberList> {
+  return sendJson("PUT", `/jams/${jamId}/members`, { email, role }, jamMemberListSchema);
+}
+
+/** The owner removes someone from a jam. */
+export function unshareJam(jamId: string, email: string): Promise<JamMemberList> {
+  return sendJson("DELETE", `/jams/${jamId}/members`, { email }, jamMemberListSchema);
 }
 
 /** Flags a jam for the moderators. */

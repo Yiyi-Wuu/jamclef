@@ -9,6 +9,8 @@ import { fitToLength, loopFramesFor, NEW_LOOP_SAMPLE_RATE, silentLoop } from "./
 import type { LoopTiming } from "./audio/timing";
 import { MAX_UPLOAD_BYTES } from "./audio/uploadLayer";
 import { channelsOf, encodeWav } from "./audio/wav";
+import { TimeSignaturePicker } from "./components/TimeSignaturePicker";
+import type { Signature } from "./components/TimeSignaturePicker";
 import { TopBar } from "./components/TopBar";
 import { makeCover } from "./cover/makeCover";
 import type { LoopInfo } from "./loops";
@@ -45,7 +47,8 @@ async function loopChannels(
 export function NewJam() {
   const [title, setTitle] = useState("Untitled jam");
   const [bpm, setBpm] = useState(120);
-  const [beatsPerBar, setBeatsPerBar] = useState(4);
+  const [signature, setSignature] = useState<Signature>({ beatsPerBar: 4, beatUnit: 4 });
+  const { beatsPerBar, beatUnit } = signature;
   const [bars, setBars] = useState(4);
   const [source, setSource] = useState<Source>("beat");
   const [seed, setSeed] = useState(newSeed);
@@ -58,7 +61,7 @@ export function NewJam() {
   const [coverError, setCoverError] = useState<string | null>(null);
   const previewRef = useRef<AudioContext | null>(null);
 
-  const timing = { bpm, beatsPerBar, bars };
+  const timing = { bpm, beatsPerBar, beatUnit, bars };
   const check = loopTimingSchema.safeParse(timing);
   const timingProblem = check.success
     ? null
@@ -71,7 +74,7 @@ export function NewJam() {
   }
 
   // Any change to the beat stops the preview, and so does leaving the page.
-  useEffect(() => stopPreview, [bpm, beatsPerBar, bars, source, seed]);
+  useEffect(() => stopPreview, [bpm, beatsPerBar, beatUnit, bars, source, seed]);
 
   async function togglePreview() {
     if (previewing) return stopPreview();
@@ -163,16 +166,7 @@ export function NewJam() {
               onChange={(event) => setBpm(Number(event.target.value))}
             />
           </label>
-          <label className="field">
-            Beats per bar
-            <input
-              type="number"
-              min={1}
-              max={16}
-              value={beatsPerBar}
-              onChange={(event) => setBeatsPerBar(Number(event.target.value))}
-            />
-          </label>
+          <TimeSignaturePicker value={signature} onChange={setSignature} />
           <label className="field">
             Bars
             <input
@@ -184,6 +178,12 @@ export function NewJam() {
             />
           </label>
         </div>
+        {beatUnit !== 4 && (
+          <p className="player-status">
+            BPM counts quarter notes, as in Ableton or Logic. At 120 BPM in 6/8, each eighth note is
+            a quarter of a second.
+          </p>
+        )}
         {timingProblem && <p className="player-status notice is-error">{timingProblem}</p>}
 
         <fieldset className="source-options">

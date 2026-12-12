@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { generateBeat, randomPattern, seededRandom } from "./beatGenerator";
 
-const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const TIMING = { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 };
 const RATE = 8000;
 
 describe("generateBeat", () => {
   it("is exactly one loop long", () => {
     // 120 BPM, 4 bars of 4: 8 seconds.
     expect(generateBeat(TIMING, RATE, 1)).toHaveLength(8 * RATE);
-    expect(generateBeat({ bpm: 90, beatsPerBar: 3, bars: 2 }, RATE, 1)).toHaveLength(4 * RATE);
+    expect(
+      generateBeat({ bpm: 90, beatsPerBar: 3, beatUnit: 4 as const, bars: 2 }, RATE, 1),
+    ).toHaveLength(4 * RATE);
   });
 
   it("makes the same beat from the same seed, and a different one from another", () => {

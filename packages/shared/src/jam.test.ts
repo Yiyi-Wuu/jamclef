@@ -7,13 +7,15 @@ import {
   createLayerRequestSchema,
   jamSchema,
   layerMixSchema,
+  beatSeconds,
   loopSeconds,
+  timeSignature,
   loopTimingSchema,
   mixProblem,
 } from "./jam";
 
 // 120 BPM, 4/4, 4 bars: the loop is 8 s.
-const TIMING = { bpm: 120, beatsPerBar: 4, bars: 4 };
+const TIMING = { bpm: 120, beatsPerBar: 4, beatUnit: 4 as const, bars: 4 };
 const AUDIO_KEY = "audio/6f1c2a52-0d6e-4a8b-9a43-5b1d3f0e2c11.wav";
 const AUDIO_URL = "http://localhost:8333/jamclef-audio/x.wav";
 const MIX = { volume: 0.8, muted: false, offset: 0, trimStart: 0, trimEnd: 8, audioStart: 0 };
@@ -24,9 +26,36 @@ describe("loopSeconds", () => {
   });
 });
 
+describe("beatSeconds", () => {
+  it("counts quarter notes per minute, like Ableton and Logic", () => {
+    expect(beatSeconds({ bpm: 120, beatUnit: 4 })).toBe(0.5);
+    expect(beatSeconds({ bpm: 120, beatUnit: 8 })).toBe(0.25);
+    expect(beatSeconds({ bpm: 120, beatUnit: 2 })).toBe(1);
+  });
+
+  it("makes a 6/8 bar three quarter notes long", () => {
+    expect(loopSeconds({ bpm: 120, beatsPerBar: 6, beatUnit: 8, bars: 2 })).toBe(3);
+  });
+});
+
+describe("timeSignature", () => {
+  it("writes the signature as musicians do", () => {
+    expect(timeSignature({ beatsPerBar: 6, beatUnit: 8 })).toBe("6/8");
+    expect(timeSignature(TIMING)).toBe("4/4");
+  });
+});
+
 describe("loopTimingSchema", () => {
   it("accepts a normal loop", () => {
     expect(loopTimingSchema.parse(TIMING)).toEqual(TIMING);
+  });
+
+  it("takes the usual bottom numbers only", () => {
+    expect(loopTimingSchema.safeParse({ ...TIMING, beatsPerBar: 6, beatUnit: 8 }).success).toBe(
+      true,
+    );
+    expect(loopTimingSchema.safeParse({ ...TIMING, beatUnit: 3 }).success).toBe(false);
+    expect(loopTimingSchema.safeParse({ bpm: 120, beatsPerBar: 4, bars: 4 }).success).toBe(false);
   });
 
   it("rejects half bars and zero tempo", () => {
@@ -36,7 +65,9 @@ describe("loopTimingSchema", () => {
 
   it("rejects loops longer than 5 minutes", () => {
     // 30 BPM, 16 beats a bar, 64 bars is over 34 minutes.
-    expect(loopTimingSchema.safeParse({ bpm: 30, beatsPerBar: 16, bars: 64 }).success).toBe(false);
+    expect(
+      loopTimingSchema.safeParse({ bpm: 30, beatsPerBar: 16, beatUnit: 4, bars: 64 }).success,
+    ).toBe(false);
   });
 });
 
@@ -115,7 +146,8 @@ describe("jamSchema", () => {
       id: jamId,
       title: "Sunday groove",
       owner: { id: "user-1", name: "Ada" },
-      isPublic: false,
+      access: "link",
+      canAddLayers: true,
       isHidden: false,
       timing: TIMING,
       audioUrl: AUDIO_URL,

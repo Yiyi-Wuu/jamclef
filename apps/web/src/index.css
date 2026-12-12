@@ -1,28 +1,10 @@
-/* Colors are defined once here, with a dark version below. */
+/* Colors live in palette.css. These are the fonts and the one easing curve. */
 :root {
-  --bg: #f6f5f2;
-  --surface: #ffffff;
-  --border: #e2e0da;
-  --text: #1c1b19;
-  --text-muted: #6b6862;
-  --light-off: #dcd9d2;
-  --accent: #d2581f;
-  --accent-text: #ffffff;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161514;
-    --surface: #1f1e1c;
-    --border: #2f2d2a;
-    --text: #ecebe8;
-    --text-muted: #9c9891;
-    --light-off: #3a3834;
-    --accent: #f07a3d;
-    --accent-text: #161514;
-    color-scheme: dark;
-  }
+  --font-sans: "Instrument Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Big titles only. */
+  --font-display: "Space Grotesk Variable", var(--font-sans);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 * {
@@ -33,18 +15,26 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--font-sans);
   line-height: 1.5;
 }
 
+/* Numbers people read as measurements (BPM, times, offsets) share one mono face. */
+.loop-meta,
+.track-offset,
+.track-offset-button,
+.file-strip-label,
+.record-panel-time,
+.jam-card-details,
+.count-in {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .page {
-  max-width: 760px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 40px 16px;
+  padding: 40px 24px;
 }
 
 /* The bar at the top of every page. */
@@ -58,7 +48,7 @@ body {
 }
 
 .top-bar .home-link {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
 }
 
@@ -74,6 +64,9 @@ body {
   color: var(--text-muted);
   font-size: 14px;
   text-decoration: none;
+  transition:
+    color 120ms var(--ease),
+    background-color 120ms var(--ease);
 }
 
 .tab:hover {
@@ -83,7 +76,7 @@ body {
 .tab[aria-current="page"] {
   background: var(--surface);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
@@ -96,6 +89,10 @@ body {
 }
 
 @media (max-width: 480px) {
+  .page {
+    padding: 24px 16px;
+  }
+
   .top-bar {
     flex-wrap: wrap;
   }
@@ -108,8 +105,9 @@ body {
 
 .page-title {
   margin: 0 0 16px;
-  font-size: 24px;
-  font-weight: 600;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.15;
 }
 
 .player {
@@ -123,12 +121,12 @@ body {
 
 .loop-title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 600;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.15;
 }
 
 .loop-meta,
-.loop-position,
 .player-status {
   margin: 0;
   color: var(--text-muted);
@@ -138,6 +136,7 @@ body {
 
 .metronome {
   display: flex;
+  align-items: center;
   gap: 12px;
 }
 
@@ -152,7 +151,6 @@ body {
 .metronome-light.is-downbeat {
   width: 28px;
   height: 28px;
-  margin-top: -4px;
 }
 
 .metronome-light.is-active {
@@ -174,8 +172,15 @@ body {
   background: var(--accent);
   color: var(--accent-text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    opacity 120ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.play-button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .play-button:disabled {
@@ -205,7 +210,7 @@ body {
 .section-title {
   margin: 0;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .record-button,
@@ -222,7 +227,7 @@ body {
 
 .record-button.is-active {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .record-button:disabled {
@@ -243,6 +248,21 @@ body {
   gap: 8px;
 }
 
+/* Each layer's own color, from the track colors in palette.css. The
+   waveform canvas reads it too. */
+.track-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--track-color, var(--text-muted));
+}
+
+.track-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .track-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 112px minmax(80px, 160px) 88px 88px;
@@ -252,8 +272,7 @@ body {
 
 .track-offset {
   color: var(--text-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   text-align: right;
 }
 
@@ -303,6 +322,9 @@ body {
 }
 
 .track-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   overflow: hidden;
   font-size: 14px;
   white-space: nowrap;
@@ -373,7 +395,7 @@ body {
 .count-in {
   margin: 0;
   font-size: 48px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
 }
 
@@ -395,11 +417,11 @@ body {
 }
 
 .notice.is-success {
-  color: var(--text);
+  color: var(--success);
 }
 
 .notice.is-error {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .record-controls {
@@ -419,7 +441,7 @@ body {
 }
 
 .count-in-select select {
-  padding: 7px 8px;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -439,7 +461,7 @@ body {
 }
 
 .toggle-button {
-  padding: 8px 14px;
+  padding: 8px 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: transparent;
@@ -452,7 +474,8 @@ body {
 
 .toggle-button[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .toggle-button:disabled {
@@ -502,14 +525,15 @@ body {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .track-offset-button:hover,
 .track-offset-button[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .track-offset-button:focus-visible {
@@ -526,43 +550,6 @@ body {
 
 .file-strip-done {
   padding: 4px 12px;
-}
-
-/* Share link, shown after saving. */
-.share-box {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.share-label {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.share-link {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.share-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.share-box .track-button {
-  padding: 8px 16px;
 }
 
 /* Sign-in, top right. */
@@ -607,7 +594,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow);
 }
 
 .account-dropdown-item {
@@ -624,13 +611,15 @@ body {
 }
 
 .account-dropdown-item:hover {
-  background: var(--bg);
+  background: var(--surface-raised);
 }
 
 .account-photo {
+  display: block;
   width: 28px;
   height: 28px;
   border-radius: 50%;
+  object-fit: cover;
 }
 
 .account-name {
@@ -659,7 +648,7 @@ body {
 .login-card {
   width: 100%;
   max-width: 400px;
-  padding: 32px 28px;
+  padding: 32px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -668,7 +657,7 @@ body {
 .login-title {
   margin: 0 0 8px;
   font-size: 28px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .login-lead {
@@ -706,8 +695,8 @@ body {
 }
 
 .track.is-pending {
-  border-left: 3px solid var(--accent);
-  padding-left: 9px;
+  border-left: 2px solid var(--accent);
+  padding-left: 12px;
 }
 
 .track.is-declined {
@@ -733,7 +722,7 @@ body {
 }
 
 .new-jam-button:focus-visible,
-.jam-card:focus-visible {
+.jam-tile:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -746,49 +735,16 @@ body {
   list-style: none;
 }
 
-.jam-card {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.jam-card:hover {
-  border-color: var(--accent);
-}
-
 .jam-card-title {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* The loop's waveform, stretched across the card. */
-.mini-waveform {
-  width: 100%;
-  height: 28px;
-  margin: 4px 0;
-}
-
-.mini-waveform path {
-  fill: var(--accent);
-  opacity: 0.45;
-}
-
-.jam-card-details,
-.jam-card-news {
+.jam-card-details {
   color: var(--text-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.jam-card-news.is-waiting {
-  color: var(--accent);
-  font-weight: 600;
+  font-size: 12px;
 }
 
 /* Setting up a new jam. */
@@ -806,7 +762,8 @@ body {
   font-size: 13px;
 }
 
-.field input:not([type="file"]) {
+.field input:not([type="file"]),
+.field select {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -817,6 +774,7 @@ body {
 }
 
 .field input:focus-visible,
+.field select:focus-visible,
 .source-option input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -850,8 +808,8 @@ body {
 .source-option {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
@@ -859,6 +817,7 @@ body {
 
 .source-option:has(input:checked) {
   border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .source-option input {
@@ -868,7 +827,7 @@ body {
 
 .source-label {
   display: block;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .source-hint {
@@ -891,37 +850,26 @@ body {
   margin-bottom: 0;
 }
 
-/* The owner's switch for listing a jam on the Explore page. */
-.public-toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 12px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.public-toggle input {
-  margin-top: 3px;
-  accent-color: var(--accent);
-}
-
-.public-toggle input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 /* Settings. */
-.profile-summary {
+.profile-photo-editor {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 
 .profile-photo {
-  width: 48px;
-  height: 48px;
+  display: block;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
+  object-fit: cover;
+}
+
+/* No photo yet: a plain circle in the same place. */
+.profile-photo.is-empty,
+.account-photo.is-empty {
+  background: var(--surface-raised);
 }
 
 .settings-form {
@@ -931,16 +879,35 @@ body {
 }
 
 /* A quiet link-style button, for things like "Report this jam". */
+/* A quiet button for small actions like "Remove": text only, with a
+   light background on hover, the way most apps do it. */
 .text-button {
   justify-self: start;
-  padding: 0;
+  padding: 4px 8px;
   border: 0;
+  border-radius: 6px;
   background: none;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 13px;
-  text-decoration: underline;
   cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.text-button:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.text-button.is-danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.text-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .text-button:focus-visible {
@@ -950,11 +917,7 @@ body {
 
 .report-form {
   display: grid;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  gap: 16px;
 }
 
 .report-reason {
@@ -987,10 +950,10 @@ body {
 /* The moderation page. */
 .reported-jam {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .reported-jam-head {
@@ -1004,7 +967,7 @@ body {
 
 .report-list {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1027,30 +990,85 @@ body {
 .delete-confirm {
   display: grid;
   gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid var(--danger);
+  border-radius: 12px;
 }
 
-/* Cover pictures: square, next to the title on a jam's page and in its card. */
-.loop-header {
+/* A jam's page: cover, title and the jam's actions across the top. */
+.jam-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+.jam-hero-text {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.jam-hero .loop-title {
+  font-size: 36px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.jam-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .jam-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+
+  .jam-hero .loop-title {
+    font-size: 28px;
+  }
+
+  .jam-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
 }
 
 .jam-cover {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
+  position: relative;
+}
+
+/* The Change / Remove menu, opening just under the picture. */
+.jam-cover-menu {
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
+}
+
+.account-dropdown-item.is-danger {
+  color: var(--danger);
+}
+
+/* Kept out of the layout, so a message never pushes the title out of line. */
+.jam-cover > .notice {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: 240px;
 }
 
 .jam-cover-image {
   display: block;
-  width: 120px;
-  height: 120px;
-  border-radius: 8px;
+  width: 160px;
+  height: 160px;
+  border-radius: 12px;
+  background: var(--surface-raised);
   object-fit: cover;
 }
 
@@ -1058,28 +1076,205 @@ body {
   border: 1px dashed var(--border);
 }
 
-.jam-cover-controls {
+@media (max-width: 640px) {
+  .jam-cover-image {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+/* The owner's cover is a button: a label fades in over it on hover or focus. */
+.jam-cover-button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jam-cover-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 50%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+
+.jam-cover-image.is-empty + .jam-cover-overlay {
+  background: none;
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.jam-cover-button:hover .jam-cover-overlay,
+.jam-cover-button:focus-visible .jam-cover-overlay {
+  opacity: 1;
+}
+
+.jam-cover-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* One panel for playing and mixing, like a music app's studio view: the
+   player bar across the top, the mix below it. */
+.studio {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* The player bar: Play, the beat lights and position, then the time and Click. */
+.transport {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.studio-body {
+  display: grid;
+  gap: 24px;
+  padding: 24px;
+}
+
+.transport-play {
+  display: grid;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+  transition: transform 120ms var(--ease);
+}
+
+.transport-play:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.transport-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.transport-play:focus-visible,
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The display: BPM, bar and time in glowing mono figures. */
+.lcd {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--lcd-bg);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 60%);
+}
+
+.lcd-cell {
+  display: grid;
+  min-width: 48px;
+}
+
+.lcd-value {
+  color: var(--lcd-text);
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.lcd-label {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.lcd-message {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.transport-click {
+  margin-left: auto;
+}
+
+/* A square button holding only an icon, like the "⋯" menu. */
+.icon-button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.icon-button:hover,
+.icon-button[aria-expanded="true"] {
+  background: var(--surface-raised);
+}
+
+.more-menu {
+  position: relative;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
   gap: 8px;
+  margin-top: 8px;
 }
 
-.jam-card.has-cover {
-  grid-template-columns: 64px minmax(0, 1fr);
-  column-gap: 12px;
+/* Google Docs style: a secondary action on the left, the main one on the right. */
+.dialog-actions.is-split {
+  justify-content: space-between;
 }
 
-.jam-card.has-cover > * {
-  grid-column: 2;
+.dialog-actions .toggle-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
 }
 
-.jam-card.has-cover > .jam-card-cover {
-  grid-column: 1;
-  grid-row: 1 / span 4;
-  width: 64px;
-  height: 64px;
-  border-radius: 6px;
-  object-fit: cover;
+.icon-button.is-quiet {
+  border-color: transparent;
+}
+
+/* Record is the main action in the mix, so it gets the accent fill. */
+.record-button.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.record-button.is-primary .rec-dot {
+  background: currentColor;
 }
 
 .new-jam-cover {
@@ -1093,6 +1288,502 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.search-form {
+  gap: 12px;
+}
+
+/* Lists of jams: a grid of square tiles, the cover art up front. */
+.jam-section {
+  display: grid;
+  gap: 16px;
+}
+
+.jam-section > .toggle-button {
+  justify-self: center;
+}
+
+.jam-section + .jam-section,
+.search-form + .jam-section {
+  margin-top: 40px;
+}
+
+.jam-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 24px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 480px) {
+  .jam-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+}
+
+.jam-tile {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.jam-tile-art {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  transition: filter 120ms var(--ease);
+}
+
+.jam-tile-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* No cover: the loop's waveform on a wash of the jam's own color. */
+.jam-tile-art.is-waveform {
+  background: color-mix(in srgb, var(--track-color) 14%, var(--surface));
+}
+
+.jam-tile:hover .jam-tile-art {
+  filter: brightness(0.94);
+}
+
+.jam-tile:hover .jam-tile-title {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Layers waiting for the owner: the same orange dot as Record and the metronome. */
+.jam-tile-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.jam-tile-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.jam-tile-title {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.jam-tile-details {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.jam-tile-news {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The search box, with a magnifying glass inside on the left. */
+.search-input {
+  position: relative;
+  display: flex;
+}
+
+/* As specific as the .field input rule above, and later, so its padding wins. */
+.field .search-input input {
+  flex: 1;
+  padding-left: 36px;
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* The owner's Share window on a jam, like a Google Doc's. */
+.share-dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.share-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.share-dialog[open] {
+  animation: share-in 160ms var(--ease);
+}
+
+@keyframes share-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-dialog[open] {
+    animation: none;
+  }
+}
+
+.share-panel {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.share-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.share-dialog-head .section-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-panel > .field {
+  max-width: 360px;
+}
+
+.share-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.share-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.share-add .field {
+  min-width: 220px;
+}
+
+.share-add .share-role {
+  flex: none;
+  min-width: 0;
+}
+
+.member-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.member-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.member select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Big titles in the display face. */
+.page-title,
+.loop-title,
+.login-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.jam-hero .loop-title {
+  letter-spacing: -0.02em;
+}
+
+/* Inside the studio the beat lights are LEDs: dark until lit. */
+.studio .metronome-light {
+  width: 14px;
+  height: 14px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 60%);
+}
+
+.studio .metronome-light.is-downbeat {
+  width: 18px;
+  height: 18px;
+}
+
+.studio .metronome-light.is-active {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* Each track's color square is its meter: it fills with the track's sound. */
+.track-swatch {
+  position: relative;
+  width: 8px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--track-color, var(--text-muted)) 25%, transparent);
+}
+
+.track-swatch::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--level, 0) * 100%);
+  background: var(--track-color, var(--text-muted));
+}
+
+/* A jam with no cover is a cassette tape in its own color, its waveform on the label. */
+.cassette {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 8%;
+  width: 84%;
+  aspect-ratio: 1.55;
+  padding: 7%;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--track-color) 80%, #000);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+}
+
+.cassette-label {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: #f7f2e8;
+}
+
+.cassette-label .mini-waveform {
+  width: 86%;
+  height: 70%;
+}
+
+.cassette-label .mini-waveform path {
+  fill: color-mix(in srgb, var(--track-color) 80%, #000);
+}
+
+.cassette-reels {
+  display: flex;
+  justify-content: center;
+  gap: 28%;
+  padding: 4% 0;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 28%);
+}
+
+.cassette-reels > span {
+  width: 18%;
+  aspect-ratio: 1;
+  border: 3px dotted #f7f2e8;
+  border-radius: 50%;
+  opacity: 0.85;
+}
+
+/* Time signature: a list of common ones, or two numbers for any other. */
+.time-signature {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 140px;
+}
+
+.time-signature > .field {
+  min-width: 120px;
+}
+
+.time-signature-custom {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.time-signature-custom .field {
+  width: 88px;
+}
+
+.time-signature-slash {
+  padding-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 20px;
+}
+
+/* A layer name you can click to rename: plain text until hovered. */
+.track-label.is-renamable {
+  min-width: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.track-label.is-renamable:hover {
+  background: var(--surface-raised);
+}
+
+.track-label.is-renamable:focus-visible,
+.track-name-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.track-name-input {
+  min-width: 0;
+  width: 100%;
+  padding: 2px 4px;
+  margin: -3px -5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+/* "Mix" with the undo and redo buttons next to it. */
+.mix-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mix-title .section-title {
+  margin-right: 8px;
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.icon-button:disabled:hover {
+  background: transparent;
+}
+
+/* A short message at the bottom of the screen, like "Deleted Take 2 · Undo". */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 12px 12px 16px;
+  border-radius: 12px;
+  background: #1f1c19;
+  color: #f0ebe2;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  transform: translateX(-50%);
+  animation: toast-in 200ms var(--ease);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+.toast-action {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #ffb27a;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.toast-action:focus-visible {
+  outline: 2px solid #ffb27a;
+  outline-offset: 2px;
 }

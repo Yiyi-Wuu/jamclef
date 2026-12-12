@@ -1,5 +1,6 @@
 // Works out what the record panel shows at a given moment of a take:
 // a count-in before recording starts, then how far through the loop it is.
+import { beatSeconds } from "@jamclef/shared";
 import type { LoopTiming } from "../audio/timing";
 
 export type RecordProgress =
@@ -27,14 +28,14 @@ export function getRecordProgress(
   timing: LoopTiming,
   startBar = 1,
 ): RecordProgress {
-  const beatSeconds = 60 / timing.bpm;
+  const beatLength = beatSeconds(timing);
 
   if (now < targetTime) {
-    return { phase: "count-in", beatsLeft: Math.ceil((targetTime - now) / beatSeconds) };
+    return { phase: "count-in", beatsLeft: Math.ceil((targetTime - now) / beatLength) };
   }
 
   const elapsed = Math.min(now - targetTime, loopDuration);
-  const barSeconds = beatSeconds * timing.beatsPerBar;
+  const barSeconds = beatLength * timing.beatsPerBar;
   // Bars finished so far, kept on the last bar once the take is over.
   const barsDone = Math.min(Math.floor(elapsed / barSeconds), timing.bars - 1);
   return {

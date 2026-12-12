@@ -3,13 +3,11 @@
 // All times are in seconds on the AudioContext clock (audioContext.currentTime),
 // not Date.now() or performance.now(), because the audio clock is what the
 // sound hardware actually follows.
+import { beatSeconds } from "@jamclef/shared";
+import type { TimingFacts } from "@jamclef/shared";
 
-/** Musical facts about a loop. */
-export interface LoopTiming {
-  bpm: number;
-  beatsPerBar: number;
-  bars: number;
-}
+/** Musical facts about a loop: tempo and time signature (see TimingFacts). */
+export type LoopTiming = TimingFacts;
 
 /** Where the loop is right now. Both numbers start at 1. */
 export interface LoopPosition {
@@ -55,7 +53,7 @@ export function barStartingAt(barLineTime: number, startTime: number, timing: Lo
 
 /** Length of one bar in seconds. */
 export function barSeconds(timing: LoopTiming): number {
-  return (60 / timing.bpm) * timing.beatsPerBar;
+  return beatSeconds(timing) * timing.beatsPerBar;
 }
 
 /**
@@ -66,11 +64,12 @@ export function barSeconds(timing: LoopTiming): number {
  * The page calls this about 60 times a second to drive the metronome.
  *
  * How: count the beats played since the start, then split that count into
- * bars and beats. The bar wraps around when the loop repeats.
+ * bars and beats. The bar wraps around when the loop repeats. A beat is one
+ * `beatUnit` note, so 6/8 counts six eighth notes a bar.
  */
 export function getLoopPosition(time: number, startTime: number, timing: LoopTiming): LoopPosition {
   const beatsPerLoop = timing.beatsPerBar * timing.bars;
-  const beatsPassed = ((time - startTime) * timing.bpm) / 60;
+  const beatsPassed = (time - startTime) / beatSeconds(timing);
   // Wrap into one loop. The double % also handles negative times.
   const beatInLoop = ((beatsPassed % beatsPerLoop) + beatsPerLoop) % beatsPerLoop;
 
